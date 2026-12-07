@@ -184,10 +184,10 @@
     var nAsk = all.filter(function (i) { return i.asked; }).length, nAns = all.filter(function (i) { return i.asked && i.asked.status === 'answered'; }).length;
     var over = ['admissions', 'discharges', 'transfers', 'falls'].filter(function (k) { return cnt(k); }).map(function (k) { return t('as_' + k + (cnt(k) === 1 ? '1' : ''), { n: cnt(k) }); });
     if (over.length > 1) over = [over.slice(0, -1).join(', ') + ' ' + t('as_and') + ' ' + over[over.length - 1]];
-    var msg = t('as_hello', { name: f.user.name.split(' ')[0] }) + ' ' +
+    /* Say what was read (the last 24 hours, EHR + voize), what changed, then point to the chips below. The chips carry the numbers. */
+    var msg = t('as_hello', { name: f.user.name.split(' ')[0] }) + ' ' + t('as_scope') + ' ' +
       (over.length ? t('as_over', { list: over.join(', ') }) + ' ' : '') +
-      (all.length ? t('as_items', { n: all.length, u: n('urgent'), q: n('not_sure'), v: all.filter(function (i) { return i.voizeOnly; }).length }) + ' ' +
-        (nAsk ? t('as_asked', { n: nAsk, a: nAns }) + ' ' : '') + t('as_q') : t('as_none'));
+      (all.length ? t('as_sorted') + ' ' + t('as_q') : t('as_none'));
     var nChg = ['admissions', 'discharges', 'transfers', 'falls'].reduce(function (a, k) { return a + cnt(k); }, 0);
     var chips = [['all', t('chip_all'), all.length], ['voize', '✦ ' + t('only_voize'), n('voize')]]
       .concat(CAT_ORDER.map(function (c) { return [c, t('chip_' + c), n(c)]; }))
@@ -607,7 +607,7 @@
   function drawAsk() {
     var el = $('#ask-panel'); if (!el) return;
     if (!chat.msgs.length) {
-      chatPush('agent', '<p>' + esc(t('ask_hello')) + '</p>', [t('ex_1'), t('ex_2'), t('ex_3'), t('ex_4')].map(function (x) { return { action: 'ask-ex', v: x, label: x }; }));
+      chatPush('agent', '<p>' + esc(t('ask_hello')) + '</p>', [t('ex_1'), t('ex_2'), t('ex_5'), t('ex_3'), t('ex_4')].map(function (x) { return { action: 'ask-ex', v: x, label: x }; }));
     }
     var last = chat.msgs.length - 1;
     el.innerHTML = '<header class="ask-h"><div class="as-avatar" aria-hidden="true">✦</div><div><div class="as-name">voize</div><p class="muted small">' + esc(t('ask_sub')) + '</p></div>' +

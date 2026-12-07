@@ -549,7 +549,7 @@
     askQuestion: function (text, facilityId) {
       return call('askQuestion', [text, facilityId], function () {
         var f = fac(facilityId), u = understand(text, f);
-        if (!u.ok) return { ok: false, reason: u.reason, examples: [t(f, 'ex_1'), t(f, 'ex_2'), t(f, 'ex_3'), t(f, 'ex_4')] };
+        if (!u.ok) return { ok: false, reason: u.reason, examples: [t(f, 'ex_1'), t(f, 'ex_2'), t(f, 'ex_5'), t(f, 'ex_3'), t(f, 'ex_4')] };
         u.questions = u.missing.map(function (d) { return { dim: d, text: t(f, 'q_' + d + (d === 'cond' ? '_' + u.def.intent : '')), options: askOptions(d, u.def, f) }; })
           .filter(function (q) { return q.options.length > 1; });
         return u;
