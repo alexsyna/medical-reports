@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leader Brief Prototype</title>
+  <meta name="description" content="Static prototype: an agentic daily brief for care home leaders. Fictional data, simulated agent.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b3fd8'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3Ev%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="app-header" class="app-header"></header>
+  <nav id="nav" class="nav" aria-label="Main"></nav>
+  <main id="view" class="view" tabindex="-1">
+    <noscript>This prototype needs JavaScript.</noscript>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="tour-hl" class="tour-hl" hidden></div>
+  <div id="tour-box" class="tour-box" role="dialog" aria-label="Guided demo" hidden></div>
+
+  <!-- Data first (plain JS, works from file://), then i18n, the mocked agent and the app -->
+  <script src="data/facilities.js"></script>
+  <script src="data/roles.js"></script>
+  <script src="data/residents.js"></script>
+  <script src="data/notes.js"></script>
+  <script src="data/items.js"></script>
+  <script src="data/rules.js"></script>
+  <script src="data/templates.js"></script>
+  <script src="data/history.js"></script>
+  <script src="data/setup.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/mockAgent.js"></script>
+  <script src="js/setup.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
