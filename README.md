@@ -34,10 +34,11 @@ All paths are relative, so it works from a subpath. No build step.
 
 | Route | Screen |
 |---|---|
-| `#/today` | The brief: Changes since yesterday → Urgent now → Contradictions → Follow-ups due → Revenue and occupancy (Only via voize) → Inspection-sensitive → Week ahead → My reports |
+| `#/today` | The brief: date panel (date, when it was generated, links to your reports) → **Assistant**: a short typed summary of the morning with chips (Everything, ✦ Only via voize, Urgent, Contradictions, Follow-ups, Revenue, Inspection, ? Not sure, ↻ Overnight changes) → Room and Priority filters (ⓘ explains High / Medium / Low) → one list, most urgent first. Each card shows its category. The Overnight changes chip shows admissions, discharges, transfers and falls instead of the list |
+| `#/week` | Week ahead as a 7-day calendar starting today (appointments, labs, transport), with “To sort out this week” for missing transport and similar gaps. ‹ › moves by week |
 | `#/evidence/204` | Evidence for one item: sources (EHR vs voize), rule (layer, version, lock), what was checked, and "Not sure" reasons only when the agent has doubts. The agent trace and audit record are still returned by `getEvidence` for logging, but not shown to the leader |
 | `#/meeting` | The DON's meeting agenda: items she added, grouped by who should hear them. Mark discussed, move to someone else, send by email, remove. Alongside: items not on the agenda yet (one-click add), carried over, calls to make |
-| `#/reports` | My reports: your saved reports first, each with **Run now** (result opens in place), **Edit** and **Delete**. Below: **Run a template once** (run without saving, or Customize) |
+| `#/reports` | My reports: **Ask the assistant** first (free-text question → the agent asks only for missing dimensions, with chips and defaults → answer on today’s data → save as report, or adjust in the builder). Then your saved reports, each with **Run now**, **Edit**, **Delete**, and **Run a template once** |
 | `#/reports/new` | Report builder: pick a template → change its dimensions (time window, units, sections, residents, stricter thresholds, schedule, recipients) with a live preview on today’s data → save as personal / facility / propose to group. Includes **Resident history and trends** |
 | `#/reports/r1` | Edit a saved report (same builder, “Save changes”) |
 | `#/rules` | Five-layer rules tree with locks, "inherited from / changed at", edit (stricter only), switch off (refused for locked rules), revert |
@@ -56,7 +57,10 @@ this home's items, To show the same product in another market
 
 - **Missing data**: ☰ menu → "Simulate missing data". The home's data stops at 04:00: the header says "Incomplete: nothing since 04:00", and the brief, meeting view and evidence pages explain what is missing.
 - **Add to meeting / Send to…**: two separate actions on every item. "Add to meeting" puts it on the 08:30 agenda and asks who should hear it (the agent's suggestion is preselected there, not shown on the card). "Send to…" opens the email the person would receive; pick the recipient, add a note, send, and an "Email sent" confirmation appears (simulated). **Done** removes the item from the list, with Undo.
-- **Filters** (Today, above Urgent now): priority and agent confidence dropdowns, plus the ✦ **Only via voize** toggle, which shows only what the EHR has no trace of. While filtering, only sections with matching items show.
+- **Only via voize**: 5 items found only in what nurses said (rooms 201, 209, 105, 203, 205), plus items where the brief found a gap and the agent **asked the nurse in voize** (204, 210, 205 answered; 106 still waiting). Each card shows the question, the answer and what it changed; the evidence page shows it on top.
+- **Free-text questions** (My reports): try “Who lost weight this month?”, “Falls in Unit B”, “History of room 201”, or “Residents in a bad mood” (declined: not recorded consistently). Asking for “more than 5 %” weight loss is answered at 3 %: thresholds only get stricter.
+- **Report chips on Today**: up to 5 of your saved reports, most used first, appear as 📄 chips after the standard ones. Tapping one shows its result in place of the list.
+- **Chips, room and priority**: click a chip in the assistant's message to narrow the list (click again for everything). Priority: High = a safety rule or threshold not respected or a risk now (act today); Medium = a follow-up, deadline, revenue, family or inspection risk (act within days); Low = worth knowing.
 - **Not sure**: rooms 210 (head strike unclear) and 106 (which weight-bearing order is right).
 - **Empty section**: German and French homes (☰ → Show the same product in) have no contradictions; mark all urgent items Done to see "All done here".
 - **Report variation**: My reports → New report → Daily brief → 48 h, Mondays only. The live preview updates as you change it. After saving you land on the list, where Run now runs it on demand.

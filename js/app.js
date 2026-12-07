@@ -46,7 +46,7 @@
   function tipAttr(text) { return ' data-tip="' + esc(text) + '"'; }
   function info(text) { return '<span class="info" tabindex="0" role="note" aria-label="' + esc(text) + '"' + tipAttr(text) + '>i</span>'; }
   function badge(cls, text) { return '<span class="badge ' + cls + '">' + esc(text) + '</span>'; }
-  function sevBadge(s) { return '<span class="badge sev-' + s + '" tabindex="0" data-tip="' + esc(t('sev_tip')) + '">' + esc(t('sev_' + s)) + '</span>'; }
+  function sevBadge(s) { var tip = t('tip_priority').split('\n')[{ high: 0, medium: 1, low: 2 }[s]] || t('sev_tip'); return '<span class="badge sev-' + s + '" tabindex="0" data-tip="' + esc(tip) + '">' + esc(t('sev_' + s)) + '</span>'; }
   /* Confidence is not a badge: it is a labelled line, so it can't be mistaken for priority */
   function confLine(it) {
     var n = (it.notes || []).length + (it.genNote ? 1 : 0), q = (it.notSure || []).length;
@@ -76,9 +76,18 @@
       '<button class="icon' + (fb === 'useful' ? ' on' : '') + '" data-action="fb" data-v="useful" data-id="' + esc(it.id) + '" title="' + esc(t('fb_useful')) + '" aria-label="' + esc(t('fb_useful')) + '" aria-pressed="' + (fb === 'useful') + '">👍</button>' +
       '<button class="icon' + (fb === 'wrong' ? ' on bad' : '') + '" data-action="fb" data-v="wrong" data-id="' + esc(it.id) + '" title="' + esc(t('fb_wrong')) + '" aria-label="' + esc(t('fb_wrong')) + '" aria-pressed="' + (fb === 'wrong') + '">👎</button></span>';
   }
+  /* When the brief found a gap, the agent asked the nurse in voize. Shown with the question, the answer (or that it is pending) and what it changed. */
+  function askedBlock(it, full) {
+    var a = it.asked; if (!a) return '';
+    return '<div class="asked ' + (a.status === 'answered' ? 'ans' : 'wait') + '">' +
+      '<div class="ask-h">💬 ' + esc(t('asked_h', { to: a.to, at: a.at })) + (a.status === 'answered' ? '' : ' · <span class="ask-wait">' + esc(t('asked_wait')) + '</span>') + '</div>' +
+      '<p class="ask-q">“' + esc(a.q) + '”</p>' +
+      (a.status === 'answered' ? '<p class="ask-a"><b>' + esc(t('asked_ans', { at: a.aAt })) + '</b> “' + esc(a.a) + '”</p>' : '') +
+      (a.effect && full !== false ? '<p class="ask-eff">→ ' + esc(a.effect) + '</p>' : '') + '</div>';
+  }
   function itemBadges(it) {
-    return sevBadge(it.sev) +
-      (it.voizeOnly ? badge('voize', t('only_voize')) : '');
+    return (CAT_ORDER.indexOf(it.section) >= 0 ? '<span class="cat cat-' + it.section + '">' + esc(t('cat_' + it.section)) + '</span>' : '') + sevBadge(it.sev) +
+      (it.voizeOnly ? badge('voize', t('only_voize')) : '') + (it.asked ? badge('voize asked-b', '💬 ' + t('asked_badge')) : '');
   }
 
   /* ── Shell ── */
@@ -106,7 +115,7 @@
           '<a class="dm-item" role="menuitem" href="#/setup" data-action="close-menu"><span class="dm-ic" aria-hidden="true">⚙</span><span><span class="dm-t">' + esc(t('demo_setup')) + '</span><small>' + esc(t('demo_setup_hint')) + '</small></span></a>' +
           '<button class="dm-item dm-reset" role="menuitem" data-action="reset"><span class="dm-ic" aria-hidden="true">↺</span>' + esc(t('reset_demo')) + '</button>' +
         '</div></div>';
-    var tabs = [['today', 'nav_today'], ['meeting', 'nav_meeting'], ['reports', 'nav_reports'], ['rules', 'nav_rules']];
+    var tabs = [['today', 'nav_today'], ['meeting', 'nav_meeting'], ['week', 'nav_week'], ['reports', 'nav_reports'], ['rules', 'nav_rules']];
     var active = r.name === 'evidence' ? 'today' : r.name;  /* setup is reached from the demo menu only */
     $('#nav').innerHTML = tabs.map(function (x) {
       return '<a href="#/' + x[0] + '"' + (active === x[0] ? ' class="active" aria-current="page"' : '') + '>' + esc(t(x[1])) + '</a>';
@@ -121,6 +130,7 @@
       case 'today': return viewToday(tok, view);
       case 'evidence': return viewEvidence(tok, view, r.arg);
       case 'meeting': return viewMeeting(tok, view);
+      case 'week': return viewWeek(tok, view);
       case 'reports': return viewReports(view, r.arg);
       case 'rules': return viewRules(tok, view);
       case 'setup': return window.SetupView.render(view, r.arg);
@@ -139,79 +149,115 @@
     });
   }
 
+  /* ── Today: date panel, the assistant's morning summary with chips, then one list sorted by urgency ── */
+  var CAT_ORDER = ['urgent', 'contradictions', 'followups', 'revenue', 'inspection'];
+  var asTyped = {};  /* the assistant types its message once per home and page load */
   function drawBrief() {
     var b = lastBrief, f = F(), view = $('#view');
     if (!b || b.facilityId !== f.id) return;
-    var done = S.get('done', {});
-    var fl = filters(), active = fl.sev !== 'all' || fl.conf !== 'all' || fl.src !== 'all';
-    var match = function (i) {
-      return (fl.sev === 'all' || i.sev === fl.sev) && (fl.conf === 'all' || i.conf === fl.conf) && (fl.src !== 'voize' || !!i.voizeOnly);
-    };
-    var all = [], shown = 0;
-    b.sections.forEach(function (s) { if (s.items) all = all.concat(s.items.filter(function (i) { return !done[i.id]; })); });
-    shown = all.filter(match).length;
+    var done = S.get('done', {}), fl = filters();
+    var reps = (b.sections.filter(function (x) { return x.id === 'myreports'; })[0] || {}).reports || [];
+    /* up to 5 of the leader's saved reports, most used first, offered as chips */
+    var use = S.get('repUse', {});
+    var topReps = reps.slice().sort(function (x, y) { return (use[y.id] || 0) - (use[x.id] || 0) || (y.id > x.id ? 1 : -1); }).slice(0, 5);
+    if (fl.cat.indexOf('rep:') === 0 && !topReps.some(function (r) { return 'rep:' + r.id === fl.cat; })) fl.cat = 'all';
+    var all = [];
+    b.sections.forEach(function (s) { if (s.items && CAT_ORDER.indexOf(s.id) >= 0) all = all.concat(s.items.filter(function (i) { return !done[i.id]; })); });
+    all.sort(function (x, y) { return SEVN[x.sev] - SEVN[y.sev] || CAT_ORDER.indexOf(x.section) - CAT_ORDER.indexOf(y.section); });
+    var inCat = function (i, c) { return c === 'all' || (c === 'voize' ? !!(i.voizeOnly || i.asked) : c === 'not_sure' ? i.conf === 'not_sure' : i.section === c); };
+    var match = function (i) { return inCat(i, fl.cat) && (fl.sev === 'all' || i.sev === fl.sev) && (fl.room === 'all' || i.room === fl.room); };
+    var list = all.filter(match), active = fl.cat !== 'all' || fl.sev !== 'all' || fl.room !== 'all';
+    var showChanges = fl.cat === 'changes', showRep = fl.cat.indexOf('rep:') === 0;
+    var n = function (c) { return all.filter(function (i) { return inCat(i, c); }).length; };
+
+    /* Date panel: the date, when the brief was built (right), what changed overnight, and the leader's reports */
+    var chSec = b.sections.filter(function (x) { return x.id === 'changes'; })[0], ch = (chSec && chSec.changes) || {};
     var h = '<section id="brief-head" class="brief-head">' +
-      '<div><h1>' + esc(longDate(f)) + '</h1><p class="gen">' + esc(t('generated', { time: b.generatedAt, meeting: f.meeting })) + '</p></div></section>';
-    if (!b.dataStatus.complete) {
-      h += '<div class="alert warn" role="alert">⚠ ' + esc(t('missing_banner', { time: b.dataStatus.lastReceived })) + '</div>';
-    }
-    var sel = function (key, opts) {
-      return '<label class="flt"><span>' + esc(t('flt_' + key)) + '</span><select data-filter="' + key + '">' + opts.map(function (o) {
-        return '<option value="' + o[0] + '"' + (fl[key] === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
-      }).join('') + '</select></label>';
-    };
-    var fbar = '<div class="filters" id="filters" role="group" aria-label="' + esc(t('flt_label')) + '">' +
-      sel('sev', [['all', t('flt_all')], ['high', t('lvl_high')], ['medium', t('lvl_medium')], ['low', t('lvl_low')]]) +
-      sel('conf', [['all', t('flt_all')], ['confirmed', t('conf_confirmed')], ['not_sure', t('conf_not_sure')]]) +
-      '<button type="button" class="vz-chip' + (fl.src === 'voize' ? ' on' : '') + '" data-action="toggle-voize" aria-pressed="' + (fl.src === 'voize') + '" data-tip="' + esc(t('vz_tip')) + '">' +
-        '<span class="vz-spark" aria-hidden="true">✦</span>' + esc(t('only_voize')) + '<span class="vz-n">' + all.filter(function (i) { return i.voizeOnly; }).length + '</span></button>' +
-      '<span class="flt-n">' + esc(active ? t('flt_showing', { n: shown, total: all.length }) : t('flt_items', { n: all.length })) + '</span>' +
+      '<div class="bh-top"><h1>' + esc(longDate(f)) + '</h1><p class="gen">' + esc(t('generated', { time: b.generatedAt, meeting: f.meeting })) + '</p></div>' +
+ '</section>';
+    if (!b.dataStatus.complete) h += '<div class="alert warn" role="alert">⚠ ' + esc(t('missing_banner', { time: b.dataStatus.lastReceived })) + '</div>';
+
+    /* Assistant: a short summary, typed out, then chips that filter the list */
+    var cnt = function (k) { return (ch[k] || []).length; };
+    var nAsk = all.filter(function (i) { return i.asked; }).length, nAns = all.filter(function (i) { return i.asked && i.asked.status === 'answered'; }).length;
+    var over = ['admissions', 'discharges', 'transfers', 'falls'].filter(function (k) { return cnt(k); }).map(function (k) { return t('as_' + k + (cnt(k) === 1 ? '1' : ''), { n: cnt(k) }); });
+    if (over.length > 1) over = [over.slice(0, -1).join(', ') + ' ' + t('as_and') + ' ' + over[over.length - 1]];
+    var msg = t('as_hello', { name: f.user.name.split(' ')[0] }) + ' ' +
+      (over.length ? t('as_over', { list: over.join(', ') }) + ' ' : '') +
+      (all.length ? t('as_items', { n: all.length, u: n('urgent'), q: n('not_sure'), v: all.filter(function (i) { return i.voizeOnly; }).length }) + ' ' +
+        (nAsk ? t('as_asked', { n: nAsk, a: nAns }) + ' ' : '') + t('as_q') : t('as_none'));
+    var nChg = ['admissions', 'discharges', 'transfers', 'falls'].reduce(function (a, k) { return a + cnt(k); }, 0);
+    var chips = [['all', t('chip_all'), all.length], ['voize', '✦ ' + t('only_voize'), n('voize')]]
+      .concat(CAT_ORDER.map(function (c) { return [c, t('chip_' + c), n(c)]; }))
+      .concat([['not_sure', '? ' + t('conf_not_sure'), n('not_sure')], ['changes', '↻ ' + t('chip_changes'), nChg]])
+      .filter(function (c) { return c[0] === 'all' || c[2] > 0; })
+      .concat(topReps.map(function (r) { return ['rep:' + r.id, '📄 ' + r.def.name, r.preview && r.preview.count != null ? r.preview.count : '']; }));
+    var typed = !!asTyped[f.id] || reduceMotion();
+    h += '<section class="assistant" id="assistant" aria-label="' + esc(t('as_label')) + '"><div class="as-avatar" aria-hidden="true">✦</div><div class="as-body">' +
+      '<div class="as-name">' + esc(t('as_label')) + '</div><p class="as-text" data-full="' + esc(msg) + '">' + (typed ? esc(msg) : '<span class="as-caret"></span>') + '</p>' +
+      '<div class="as-chips' + (typed ? ' show' : '') + '" role="group" aria-label="' + esc(t('flt_label')) + '">' + chips.map(function (c, i) {
+        var on = fl.cat === c[0];
+        return '<button type="button" class="as-chip' + (c[0] === 'voize' ? ' vz' : '') + (c[0] === 'urgent' ? ' urg' : '') + (c[0].indexOf('rep:') === 0 ? ' rep' : '') + (on ? ' on' : '') + '" style="--i:' + i + '" data-action="chip" data-cat="' + c[0] + '" aria-pressed="' + on + '">' +
+          esc(c[1]) + (c[2] !== '' ? ' <span class="as-n">' + c[2] + '</span>' : '') + '</button>';
+      }).join('') + '</div></div></section>';
+
+    /* Priority filter (with what each level means), result count, clear */
+    var rooms = all.map(function (i) { return i.room; }).filter(function (r, k, arr) { return arr.indexOf(r) === k; })
+      .sort(function (x, y) { return x.localeCompare(y, undefined, { numeric: true }); });
+    if (fl.room !== 'all' && rooms.indexOf(fl.room) < 0) rooms.push(fl.room);
+    var roomName = function (r) { var it = all.filter(function (i) { return i.room === r; })[0]; return it ? it.name : ''; };
+    if (!showChanges && !showRep) h += '<div class="filters" id="filters" role="group" aria-label="' + esc(t('flt_label')) + '">' +
+      '<label class="flt"><span>' + esc(t('flt_room')) + '</span><select data-filter="room">' +
+        '<option value="all">' + esc(t('room_all')) + '</option>' + rooms.map(function (r) {
+          return '<option value="' + esc(r) + '"' + (fl.room === r ? ' selected' : '') + '>' + esc(r + (roomName(r) ? ' · ' + roomName(r) : '')) + '</option>';
+        }).join('') + '</select></label>' +
+      '<label class="flt"><span>' + esc(t('flt_sev')) + ' ' + info(t('tip_priority')) + '</span><select data-filter="sev">' +
+        [['all', t('flt_all')], ['high', t('lvl_high')], ['medium', t('lvl_medium')], ['low', t('lvl_low')]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (fl.sev === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+        }).join('') + '</select></label>' +
+      '<span class="flt-n">' + esc(active ? t('flt_showing', { n: list.length, total: all.length }) : t('flt_items', { n: all.length })) + '</span>' +
       (active ? '<button class="btn small ghost" data-action="clear-filters">' + esc(t('flt_clear')) + '</button>' : '') +
-      (fl.src === 'voize' ? '<p class="vz-note">' + esc(t('vz_note')) + '</p>' : '') + '</div>';
-    var placed = false;
-    if (active) { h += fbar; placed = true; }
-    b.sections.forEach(function (s) {
-      /* while filtering, only flagged-item sections with matches are shown */
-      if (active && (!s.items || !s.items.filter(function (i) { return !done[i.id] && match(i); }).length)) return;
-      if (s.items && !placed) { h += fbar; placed = true; }  /* filters sit just above the first section of flagged items */
-      h += '<section class="sec sec-' + s.id + '" id="sec-' + s.id + '">';
-      if (s.items) {
-        var open = s.items.filter(function (i) { return !done[i.id] && match(i); });
-        var closed = s.items.filter(function (i) { return done[i.id] && match(i); });
-        h += '<h2>' + esc(t('sec_' + s.id)) + ' <span class="count">' + open.length + '</span>' +
-          (s.id === 'revenue' ? ' ' + badge('voize', t('only_voize')) : '') + '</h2>';
-        if (!open.length) h += '<p class="empty">' + esc(closed.length ? t('all_done') : t('empty_' + s.id)) + '</p>';
-        h += '<div class="cards">' + open.map(card).join('') + '</div>';
-      } else if (s.id === 'changes') {
-        var c = s.changes || {};
-        h += '<h2>' + esc(t('sec_changes')) + '</h2><div class="changes">' +
-          ['admissions', 'discharges', 'transfers', 'falls'].map(function (k) {
-            var list = c[k] || [];
-            return '<div class="chg"><div class="chg-n">' + list.length + '</div><div class="chg-l">' + esc(t(k)) + '</div>' +
-              (list.length ? '<ul>' + list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '<p class="muted">' + esc(t('empty_changes')) + '</p>') + '</div>';
-          }).join('') + '</div>';
-      } else if (s.id === 'week') {
-        h += '<h2>' + esc(t('sec_week')) + '</h2><table class="week"><tbody>' + (s.week || []).map(function (w) {
-          return '<tr><td class="d">' + esc(w.date) + '</td><td class="r">' + esc(w.room) + '</td><td>' + esc(w.text) +
-            (w.warn ? ' ' + badge('warn', '⚠ ' + w.warn) : '') + '</td></tr>';
-        }).join('') + '</tbody></table>';
-      } else if (s.id === 'myreports') {
-        h += '<h2>' + esc(t('sec_myreports')) + ' <span class="count">' + s.reports.length + '</span></h2>';
-        if (!s.reports.length) {
-          h += '<p class="empty">' + esc(t('empty_myreports')) + ' <a href="#/reports/new">' + esc(t('empty_myreports_link')) + ' →</a></p>';
-        } else {
-          h += '<div class="cards">' + s.reports.map(reportCard).join('') + '</div>';
-        }
-      }
-      h += '</section>';
-    });
-    h += '<section class="missed panel" id="missed"><h3>' + esc(t('missed_q')) + '</h3>' +
-      '<textarea id="missed-text" rows="2" placeholder="' + esc(t('missed_ph')) + '"></textarea>' +
-      '<div class="row"><button class="btn" data-action="missed">' + esc(t('send')) + '</button><span id="missed-msg" class="muted"></span></div></section>';
-    if (active && !shown) h += '<p class="empty">' + esc(t('flt_none')) + '</p>';
+      (fl.cat === 'voize' ? '<p class="vz-note">' + esc(t('vz_note')) + '</p>' : '') + '</div>';
+
+    /* One list, most urgent first. Done items leave it. The changes chip shows the overnight changes instead. */
+    if (showRep) {
+      var rep = topReps.filter(function (r) { return 'rep:' + r.id === fl.cat; })[0];
+      h += '<section class="sec" id="item-list"><div class="panel"><header class="card-h"><span class="rname">📄 ' + esc(rep.def.name) + '</span><span class="badges">' + layerBadge(rep) + '</span></header>' +
+        '<p class="muted small">' + esc(A.local.describeDefinition(rep.def, fid())) + '</p><div class="preview">' + reportResult(rep.preview, false) + '</div>' +
+        '<p class="muted small"><a href="#/reports">' + esc(t('rep_open_list')) + ' →</a></p></div></section>';
+    } else if (showChanges) {
+      h += '<section class="sec" id="item-list"><div class="panel">' + reportResult(changesResult(ch, 24), false) +
+        '<p class="muted small">' + esc(t('chg_as_report')) + ' <a href="#/reports">' + esc(t('rep_title')) + ' →</a></p></div></section>';
+    } else {
+      h += '<section class="sec" id="item-list"><div class="cards">' + list.map(card).join('') + '</div>' +
+        (!list.length ? '<p class="empty">' + esc(active ? t('flt_none') : t('all_done')) + '</p>' : '') + '</section>';
+    }
     view.innerHTML = h;
+    if (!typed) typeAssistant(f.id);
   }
-  function filters() { var f = S.get('filters', {}); return { sev: f.sev || 'all', conf: f.conf || 'all', src: f.src === 'voize' ? 'voize' : 'all' }; }
+  var SEVN = { high: 0, medium: 1, low: 2 };
+  function reduceMotion() { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function typeAssistant(fid0) {
+    var p = $('#assistant .as-text'); if (!p) return;
+    var full = p.getAttribute('data-full'), i = 0, chipsEl = $('#assistant .as-chips');
+    var finish = function () { asTyped[fid0] = true; p.textContent = full; if (chipsEl) chipsEl.classList.add('show'); };
+    p.setAttribute('aria-label', full);
+    (function step() {
+      if (!document.body.contains(p)) { return; }
+      if (asTyped[fid0]) return finish();
+      i += 2;
+      p.innerHTML = esc(full.slice(0, i)) + '<span class="as-caret"></span>';
+      if (i >= full.length) return finish();
+      setTimeout(step, 22);
+    })();
+    var skip = function () { asTyped[fid0] = true; };
+    $('#assistant').addEventListener('click', skip, { once: true });
+  }
+  function filters() { var f = S.get('filters', {}); return { sev: f.sev || 'all', cat: f.cat || 'all', room: f.room || 'all' }; }
+  function changesResult(ch, win) {
+    var groups = ['admissions', 'discharges', 'transfers', 'falls'].map(function (k) { return { id: k, lines: ch[k] || [] }; });
+    return { kind: 'changes', groups: groups, count: groups.reduce(function (a, g) { return a + g.lines.length; }, 0), win: win };
+  }
 
   function card(it) {
     return '<article class="card sev-' + it.sev + (it.voizeOnly ? ' voize-only' : '') + '" data-item="' + esc(it.id) + '">' +
@@ -219,7 +265,7 @@
       '<span class="badges">' + itemBadges(it) + '</span></header>' +
       '<h3>' + esc(it.title) + '</h3>' +
       '<p class="why"><b>' + esc(t('why_matters')) + ':</b> ' + esc(it.why) + '</p>' +
-      (it.impact ? '<p class="impact">' + esc(it.impact) + '</p>' : '') +
+      (it.impact ? '<p class="impact">' + esc(it.impact) + '</p>' : '') + askedBlock(it) +
       '<p class="card-meta">' + confLine(it) + '<span>' + esc(t('rule_from')) + ': ' + esc(it.ruleLabel) + '</span>' + recipientLine(it) + '</p>' +
       '<div class="card-actions"><a class="btn" href="#/evidence/' + encodeURIComponent(it.id) + '">' + esc(t('act_evidence')) + ' →</a>' +
         meetButton(it) + sendButton(it) +
@@ -269,7 +315,8 @@
             : '<button class="btn ghost" data-action="done" data-id="' + esc(it.id) + '">✓ ' + esc(t('act_done')) + '</button>') +
       fbButtons(it) + '</div></section>';
 
-    h += '<div class="ev-grid"><section id="ev-sources" class="panel"><h2>' + esc(t('ev_sources')) + ' <span class="count">' + ev.notes.length + '</span></h2>' +
+    h += '<div class="ev-grid"><section id="ev-sources" class="panel">' + (it.asked ? '<h2>' + esc(t('ev_asked')) + '</h2>' + askedBlock(it) : '') +
+      '<h2>' + esc(t('ev_sources')) + ' <span class="count">' + ev.notes.length + '</span></h2>' +
       ev.notes.map(function (n) {
         return '<blockquote class="note ' + n.sys + '"><div class="nmeta">' + badge('sys-' + n.sys, n.sys === 'voize' ? t('ev_voize') : t('ev_ehr')) +
           '<span>' + esc(n.time) + '</span><span>' + esc(n.author) + '</span><span class="muted">' + esc(n.kind) + '</span></div>' +
@@ -353,6 +400,47 @@
     view.innerHTML = h;
   }
 
+  /* ── Week ahead: a 7-day calendar starting today, with what still needs sorting out ── */
+  var weekPage = 0, lastWeek = null;
+  function viewWeek(tok, view) {
+    loading(view);
+    return A.getWeek(fid()).then(function (w) { if (tok !== token) return; lastWeek = w; drawWeek(); });
+  }
+  function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function drawWeek() {
+    var w = lastWeek, f = F(), view = $('#view'); if (!w) return;
+    var start = new Date(w.today + 'T12:00:00'); start.setDate(start.getDate() + weekPage * 7);
+    var days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { var d = new Date(start); d.setDate(d.getDate() + i); return d; });
+    var fmt = function (d, o) { return d.toLocaleDateString(f.locale, o); };
+    var range = fmt(days[0], { day: 'numeric', month: 'short' }) + ' – ' + fmt(days[6], { day: 'numeric', month: 'short', year: 'numeric' });
+    var kinds = ['appt', 'lab', 'transport'];
+    var ev = function (e) {
+      return '<li class="cal-ev k-' + e.kind + (e.warn ? ' warn' : '') + '"><span class="cal-k">' + esc(t('k_' + e.kind)) + '</span>' +
+        '<b>' + esc(e.room) + (e.name ? ' · ' + esc(e.name) : '') + '</b><span>' + esc(e.text) + '</span>' +
+        (e.warn ? '<span class="cal-warn">⚠ ' + esc(e.warn) + '</span>' : '') + '</li>';
+    };
+    var todo = w.events.filter(function (e) { return e.warn && e.date >= w.today; });
+    var h = '<header class="page-h week-head"><div><h1>' + esc(t('week_title')) + '</h1><p class="sub">' + esc(t('week_sub')) + '</p></div>' +
+      '<div class="week-nav"><button class="btn small" data-action="week-nav" data-d="-1"' + (weekPage <= 0 ? ' disabled' : '') + ' aria-label="' + esc(t('week_prev')) + '">‹</button>' +
+      '<span class="week-range">' + esc(range) + '</span>' +
+      '<button class="btn small" data-action="week-nav" data-d="1" aria-label="' + esc(t('week_next')) + '">›</button>' +
+      (weekPage ? '<button class="btn small ghost" data-action="week-nav" data-d="0">' + esc(t('week_today')) + '</button>' : '') + '</div></header>';
+    if (todo.length) {
+      h += '<section class="panel week-todo"><h2>⚠ ' + esc(t('week_todo_title')) + ' <span class="count">' + todo.length + '</span></h2><ul class="plain">' + todo.map(function (e) {
+        return '<li><b>' + esc(fmt(new Date(e.date + 'T12:00:00'), { weekday: 'short', day: 'numeric', month: 'short' })) + '</b> · ' + esc(e.room) + (e.name ? ' ' + esc(e.name) : '') + ' · ' + esc(e.text) + ' <span class="badge warn">' + esc(e.warn) + '</span></li>';
+      }).join('') + '</ul></section>';
+    }
+    h += '<div class="cal" role="grid" aria-label="' + esc(range) + '">' + days.map(function (d) {
+      var key = isoDay(d), list = w.events.filter(function (e) { return e.date === key; }), today = key === w.today;
+      var we = d.getDay() === 0 || d.getDay() === 6;
+      return '<section class="cal-day' + (today ? ' today' : '') + (we ? ' weekend' : '') + '" role="gridcell" aria-label="' + esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">' +
+        '<header><span class="cal-wd">' + esc(fmt(d, { weekday: 'short' })) + '</span><span class="cal-d">' + d.getDate() + '</span>' + (today ? '<span class="cal-today">' + esc(t('week_today')) + '</span>' : '') + '</header>' +
+        (list.length ? '<ul class="cal-list">' + list.map(ev).join('') + '</ul>' : '<p class="cal-none">' + esc(t('week_none')) + '</p>') + '</section>';
+    }).join('') + '</div>' +
+      '<p class="cal-legend">' + kinds.map(function (k) { return '<span class="cal-k k-' + k + '">' + esc(t('k_' + k)) + '</span>'; }).join(' ') + '</p>';
+    view.innerHTML = h;
+  }
+
   /* ── Reports: start from a template, change its dimensions, preview, save ── */
   var RECIPIENTS = ['nursing_lead', 'unit_lead', 'medical_lead', 'quality_lead', 'facility_director', 'dietitian'];
   /* My reports: the saved reports are the page. Each can be run now or edited; any template can be run once without saving.
@@ -362,15 +450,17 @@
     if (arg === 'new' || (arg && /^r\d+$/.test(arg))) return viewBuilder(view, arg);
     editingId = null;
     var reps = A.local.listReports(fid());
-    var h = '<header class="page-h rep-head"><div><h1>' + esc(t('rep_title')) + '</h1><p class="sub">' + esc(t('rep_list_sub')) + '</p></div>' +
-      '<a class="btn primary" href="#/reports/new" data-action="new-report">＋ ' + esc(t('rep_new')) + '</a></header>' +
+    var h = '<header class="page-h"><h1>' + esc(t('rep_title')) + '</h1><p class="sub">' + esc(t('rep_list_sub')) + '</p></header>' +
+      '<section class="panel ask-panel" id="ask-panel"></section>' +
+      '<div class="rep-h2"><h2>' + esc(t('saved_list')) + ' <span class="count">' + reps.length + '</span></h2>' +
+        '<a class="btn primary" href="#/reports/new" data-action="new-report">＋ ' + esc(t('rep_new')) + '</a></div>' +
       '<section id="saved-list" class="rep-list">' +
       (reps.length ? reps.map(savedCard).join('') :
-        '<div class="panel rep-empty"><h3>' + esc(t('rep_empty')) + '</h3><p class="muted">' + esc(t('rep_empty_sub')) + '</p>' +
-        '<a class="btn primary" href="#/reports/new" data-action="new-report">＋ ' + esc(t('rep_new')) + '</a></div>') +
+        '<div class="panel rep-empty"><h3>' + esc(t('rep_empty')) + '</h3><p class="muted">' + esc(t('rep_empty_sub')) + '</p></div>') +
       '</section>' +
       '<section class="panel tpl-once" id="templates-once"><h2>' + esc(t('tpl_once')) + ' ' + info(t('tip_templates')) + '</h2><p class="muted">' + esc(t('tpl_once_sub')) + '</p><div id="tpl-grid" class="tpl-grid"></div></section>';
     view.innerHTML = h;
+    drawAsk();
     var g = $('#tpl-grid'); loading(g, true);
     var fAtStart = fid();
     A.getTemplates(fAtStart).then(function (list) {
@@ -409,6 +499,71 @@
   function runDefinition(k, defPromise) {
     runs[k] = 'loading'; drawRun(k);
     return defPromise.then(function (def) { return A.previewReport(def, fid()); }).then(function (p) { runs[k] = p; drawRun(k); });
+  }
+
+
+  /* ── Ask the assistant (free text): understand → clarify with chips → answer → save as report ── */
+  var chat = { msgs: [], queue: [], def: null, busy: false, stage: null };
+  function chatPush(who, html, chips) { chat.msgs.push({ who: who, html: html, chips: chips || null }); }
+  function chipsHtml(list) {
+    return '<div class="as-chips show chat-chips">' + list.map(function (c, i) {
+      return '<button type="button" class="as-chip' + (c.cls ? ' ' + c.cls : '') + '" style="--i:' + i + '" data-action="' + c.action + '"' +
+        (c.dim ? ' data-dim="' + esc(c.dim) + '"' : '') + ' data-v="' + esc(c.v) + '" data-label="' + esc(c.label) + '">' + esc(c.label) + '</button>';
+    }).join('') + '</div>';
+  }
+  function drawAsk() {
+    var el = $('#ask-panel'); if (!el) return;
+    if (!chat.msgs.length) {
+      chatPush('agent', '<p>' + esc(t('ask_hello')) + '</p>', [t('ex_1'), t('ex_2'), t('ex_3'), t('ex_4')].map(function (x) { return { action: 'ask-ex', v: x, label: x }; }));
+    }
+    var last = chat.msgs.length - 1;
+    el.innerHTML = '<header class="ask-h"><div class="as-avatar" aria-hidden="true">✦</div><div><h2>' + esc(t('ask_title')) + '</h2><p class="muted small">' + esc(t('ask_sub')) + '</p></div>' +
+        (chat.msgs.length > 1 ? '<button class="btn small ghost" data-action="ask-reset">' + esc(t('ask_reset')) + '</button>' : '') + '</header>' +
+      '<div class="chat" id="chat" aria-live="polite">' + chat.msgs.map(function (m, i) {
+        return '<div class="msg ' + m.who + '">' + m.html + (m.chips && i === last && !chat.busy ? chipsHtml(m.chips) : '') + '</div>';
+      }).join('') + (chat.busy ? '<div class="msg agent typing"><span></span><span></span><span></span></div>' : '') + '</div>' +
+      '<form class="ask-row" onsubmit="return false"><input id="ask-input" type="text" autocomplete="off" placeholder="' + esc(t('ask_ph')) + '" aria-label="' + esc(t('ask_title')) + '">' +
+      '<button class="btn primary" data-action="ask-send">' + esc(t('ask_btn')) + '</button></form>';
+    var c = $('#chat'); if (c) c.scrollTop = c.scrollHeight;
+  }
+  function askSend(text) {
+    text = String(text || '').trim(); if (!text || chat.busy) return;
+    chatPush('me', '<p>' + esc(text) + '</p>'); chat.busy = true; chat.queue = []; chat.def = null; chat.stage = null; drawAsk();
+    A.askQuestion(text, fid()).then(function (r) {
+      chat.busy = false;
+      if (!r.ok) {
+        chatPush('agent', '<p>' + esc(r.reason) + '</p><p class="muted small">' + esc(t('try_these')) + '</p>', r.examples.map(function (x) { return { action: 'ask-ex', v: x, label: x }; }));
+        return drawAsk();
+      }
+      chat.def = r.def; chat.queue = r.questions.slice();
+      chatPush('agent', '<p>' + esc(t('ask_got', { name: r.tplName })) + '</p>' + r.notes.map(function (n) { return '<p class="ask-note">⚠ ' + esc(n) + '</p>'; }).join(''));
+      nextQuestion();
+    });
+  }
+  function nextQuestion() {
+    if (!chat.queue.length) return askAnswer();
+    var q = chat.queue[0];
+    var chips = q.options.map(function (o, i) { return { action: 'ask-opt', dim: q.dim, v: o.v, label: o.label + (i === 0 ? ' · ' + t('ask_default') : ''), cls: i === 0 ? 'def' : '' }; });
+    if (chat.queue.length > 1) chips.push({ action: 'ask-defaults', v: '', label: t('ask_use_defaults'), cls: 'ghost' });
+    chatPush('agent', '<p>' + esc(q.text) + '</p>', chips); drawAsk();
+  }
+  function askAnswer() {
+    chat.busy = true; drawAsk();
+    A.previewReport(JSON.parse(JSON.stringify(chat.def)), fid()).then(function (p) {
+      chat.busy = false; chat.stage = 'answered';
+      chatPush('agent', '<p>' + esc(t('ans_intro')) + '</p><p class="muted small">' + esc(A.local.describeDefinition(chat.def, fid())) + '</p><div class="preview ans">' + reportResult(p, false) + '</div>',
+        [{ action: 'ask-save', v: '', label: '💾 ' + t('act_save_rep'), cls: 'def' }, { action: 'ask-adjust', v: '', label: '✎ ' + t('act_adjust') }, { action: 'ask-reset', v: '', label: t('act_new_q'), cls: 'ghost' }]);
+      drawAsk();
+    });
+  }
+  function askOpt(el) {
+    var dim = el.dataset.dim, v = el.dataset.v, d = chat.def;
+    chatPush('me', '<p>' + esc(el.dataset.label.replace(/ · .*$/, '')) + '</p>');
+    if (dim === 'scope') d.scope = v;
+    else if (dim === 'cond') d.cond = parseFloat(v);
+    else if (dim === 'win') d.win = parseFloat(v);
+    else if (dim === 'resident') d.residents = [v];
+    chat.queue.shift(); nextQuestion();
   }
 
   function viewBuilder(view, arg) {
@@ -474,6 +629,7 @@
         : '<input type="number" name="win" min="1" max="14" value="' + esc(d.win) + '"> ' + esc(t('win_consec')), 'f-window', t('tip_window'));
     }
     if (d.kind === 'brief') h += row(t('f_sections'), checks('sections', D.briefSections, d.sections, function (s) { return t('sec_' + s); }), null, t('tip_sections'));
+    if (d.kind === 'changes') h += row(t('f_sections'), checks('sections', D.changeSections, d.sections, function (k) { return t(k); }), null, t('tip_sections'));
     if (d.kind === 'history') h += row(t('f_sections'), checks('sections', D.historySections, d.sections, function (s) { return t('hist_s_' + s); }), null, t('tip_sections'));
     if (d.kind === 'list') {
       h += row(t('f_residents'), '<details class="pick"' + (d.residents.length ? ' open' : '') + '><summary>' + esc(d.residents.length ? t('n_residents', { n: d.residents.length }) : t('res_all')) + '</summary>' +
@@ -529,6 +685,12 @@
       return h;
     }
     if (p.kind === 'history') return historyResult(p, compact);
+    if (p.kind === 'changes') {
+      return '<b>' + esc(t('chg_count', { n: p.count, h: p.win })) + '</b><div class="changes rep-changes">' + p.groups.map(function (g) {
+        return '<div class="chg' + (g.lines.length ? '' : ' none') + '"><div class="chg-top"><span class="chg-n">' + g.lines.length + '</span><span class="chg-l">' + esc(t(g.id)) + '</span></div>' +
+          (!compact && g.lines.length ? '<ul>' + g.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+      }).join('') + '</div>' + (p.note ? '<p class="muted small">' + esc(p.note) + '</p>' : '');
+    }
     return '<b>' + esc(p.count === 1 ? t('matches_one') : p.count ? t('matches', { n: p.count }) : t('no_matches')) + '</b>' +
       (p.count ? '<ul class="matches">' + p.matches.map(function (m) { return '<li><b>' + esc(m.room) + '</b> ' + esc(m.name) + ' <span class="muted">· ' + esc(m.unit) + ' · ' + esc(m.detail) + '</span></li>'; }).join('') + '</ul>' : '') +
       (p.note ? '<p class="muted">' + esc(p.note) + '</p>' : '');
@@ -684,8 +846,21 @@
   /* ── Events ── */
   var actions = {
     menu: function () { setMenu(!menuOpen); },
-    'toggle-voize': function () { var fl = filters(); fl.src = fl.src === 'voize' ? 'all' : 'voize'; S.set('filters', fl); drawBrief(); var b = $('.vz-chip'); if (b) b.focus(); },
+    chip: function (el) {
+      var fl = filters(), c = el.dataset.cat; fl.cat = fl.cat === c ? 'all' : c; S.set('filters', fl);
+      if (c.indexOf('rep:') === 0 && fl.cat === c) { var u = S.get('repUse', {}); u[c.slice(4)] = (u[c.slice(4)] || 0) + 1; S.set('repUse', u); }
+      drawBrief();
+      var b = $('.as-chip[data-cat="' + (fl.cat) + '"]'); if (b) b.focus();
+    },
     'refresh-preview': function () { clearTimeout(previewTimer); runPreview(); },
+    'toggle-sec': function (el) {
+      var id = el.dataset.sec, col = S.get('collapsed', {}), now = !col[id];
+      if (now) col[id] = true; else delete col[id];
+      S.set('collapsed', col);
+      var sec = el.closest('section.sec'), body = sec && sec.querySelector('.sec-body');
+      el.setAttribute('aria-expanded', String(!now)); if (sec) sec.classList.toggle('collapsed', now); if (body) body.hidden = now;
+    },
+    'week-nav': function (el) { var d = +el.dataset.d; weekPage = d === 0 ? 0 : Math.max(0, weekPage + d); drawWeek(); },
     'clear-filters': function () { S.set('filters', {}); drawBrief(); },
     'close-menu': function (el) { setMenu(false); location.hash = el.getAttribute('href'); },
     play: function () { setMenu(false); Tour.start(); },
@@ -702,13 +877,6 @@
     fb: function (el) {
       busy(el, true);
       A.submitFeedback(el.dataset.id, el.dataset.v).then(function () { toast(t('toast_fb')); redrawItemViews(); });
-    },
-    missed: function (el) {
-      var txt = $('#missed-text').value.trim(); if (!txt) return;
-      busy(el, true); $('#missed-msg').textContent = t('agent_working');
-      A.submitFeedback(fid(), 'missed', txt).then(function () {
-        busy(el, false); $('#missed-text').value = ''; $('#missed-msg').textContent = t('missed_thanks');
-      });
     },
     compose: function (el) { openCompose(el.dataset.id); },
     'meet-open': function (el) { openMeetPick(el.dataset.id); },
@@ -750,8 +918,40 @@
       if (!window.confirm(t('confirm_delete'))) return;
       busy(el, true); A.deleteReport(el.dataset.id).then(function () { toast(t('deleted')); drawSaved(); });
     },
+    'ask-send': function () { var i = $('#ask-input'); if (i) { var v = i.value; i.value = ''; askSend(v); } },
+    'ask-ex': function (el) { askSend(el.dataset.v); },
+    'ask-opt': function (el) { askOpt(el); },
+    'ask-defaults': function () { chatPush('me', '<p>' + esc(t('ask_use_defaults')) + '</p>'); chat.queue = []; askAnswer(); },
+    'ask-reset': function () { chat = { msgs: [], queue: [], def: null, busy: false, stage: null }; drawAsk(); var i = $('#ask-input'); if (i) i.focus(); },
+    'ask-adjust': function () { draft = JSON.parse(JSON.stringify(chat.def)); previewState = null; editingId = null; pendingTpl = null; location.hash = '#/reports/new'; },
+    'ask-save': function () {
+      chatPush('me', '<p>' + esc(t('act_save_rep')) + '</p>');
+      chatPush('agent', '<p>' + esc(t('save_q_sched')) + '</p>', ['daily', 'mondays', 'change', 'demand'].map(function (x) {
+        return { action: 'ask-sched', v: x, label: t('sched_' + x) + (x === chat.def.schedule ? ' · ' + t('ask_default') : ''), cls: x === chat.def.schedule ? 'def' : '' };
+      }));
+      drawAsk();
+    },
+    'ask-sched': function (el) {
+      chat.def.schedule = el.dataset.v; chatPush('me', '<p>' + esc(t('sched_' + el.dataset.v)) + '</p>');
+      chatPush('agent', '<p>' + esc(t('save_q_scope')) + '</p>', [['personal', 'scope_personal'], ['facility', 'scope_facility'], ['group', 'scope_group']].map(function (x, i) {
+        return { action: 'ask-scope', v: x[0], label: t(x[1]), cls: i === 0 ? 'def' : '' };
+      }));
+      drawAsk();
+    },
+    'ask-scope': function (el) {
+      chatPush('me', '<p>' + esc(el.dataset.label) + '</p>'); chat.busy = true; drawAsk();
+      A.saveReport(JSON.parse(JSON.stringify(chat.def)), el.dataset.v, fid()).then(function (r) {
+        chat.busy = false;
+        if (!r.ok) { chatPush('agent', '<p class="warn-text">⊘ ' + esc(r.reason) + '</p>'); return drawAsk(); }
+        justSaved = r.report.id;
+        chatPush('agent', '<p>✓ ' + esc(t('ask_saved', { name: r.report.def.name })) + '</p>', [{ action: 'ask-reset', v: '', label: t('act_new_q'), cls: 'ghost' }]);
+        toast('✓ ' + r.message);
+        var keep = chat; viewReports($('#view')); chat = keep; drawAsk();
+      });
+    },
     'run-report': function (el) {
       var rep = A.local.listReports(fid()).filter(function (x) { return x.id === el.dataset.id; })[0]; if (!rep) return;
+      var u = S.get('repUse', {}); u[rep.id] = (u[rep.id] || 0) + 1; S.set('repUse', u);
       runDefinition('rep:' + rep.id, Promise.resolve(JSON.parse(JSON.stringify(rep.def))));
     },
     'run-tpl': function (el) { runDefinition('tpl:' + el.dataset.id, A.newDefinition(el.dataset.id, fid())); },
@@ -885,6 +1085,7 @@
 
   actions.market = function (el) {
     if (el.dataset.fac === fid()) return;
+    S.set('filters', {});
     if (route().name === 'evidence') location.hash = '#/today';
     S.set('facility', el.dataset.fac);
     draft = previewState = saveMsg = null; editingRule = null; ruleMsg = {};
@@ -953,6 +1154,7 @@
     if (e.target.closest && e.target.closest('#def-form')) { readForm(); drawPreview(); if (e.target.name !== 'name') schedulePreview(); }
   });
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.id === 'ask-input') { e.preventDefault(); var v = e.target.value; e.target.value = ''; askSend(v); return; }
     if (Tour.active) {
       if (e.key === 'Escape') Tour.exit();
       else if (e.key === 'ArrowRight') Tour.next();
@@ -982,7 +1184,7 @@
     active: false, i: 0, el: null, runId: 0,
     steps: [
       { title: 'Today’s brief', fac: 'us', route: '#/today', sel: '#brief-head',
-        text: 'Before the 08:30 meeting the DON opens one page: what changed overnight first, then items sorted by risk: urgent, contradictions, follow-ups, revenue, inspection and the week ahead. The header shows the home, the user’s function and when the data was last refreshed. Demo controls sit behind the menu button.' },
+        text: 'Before the 08:30 meeting the DON opens one page. The date panel shows what changed overnight. The assistant sums up what needs action and offers chips to start from; below, one list, most urgent first. Appointments and transport live in the Week tab.' },
       { title: 'An urgent item', fac: 'us', route: '#/today', sel: '[data-item="204"]',
         text: 'Room 204: metoprolol given at HR 56, below the order’s hold limit of 60. The card says what happened and why it matters. Two separate signals: the red badge is the priority (how important), and the line below says how sure the agent is (how well the sources back it).' },
       { title: 'Why trust it?', fac: 'us', route: '#/evidence/204', sel: '#ev-sources',

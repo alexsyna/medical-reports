@@ -180,6 +180,7 @@
     d.tplId = tp.id; d.kind = tp.kind; d.intent = tp.intent || null; d.layer = tp.layer;
     d.name = pick(tp.name, f); d.scope = 'all'; d.residents = [];
     if (tp.kind === 'brief') d.sections = D.briefSections.slice();
+    if (tp.kind === 'changes') d.sections = D.changeSections.slice();
     if (tp.kind === 'history') {
       d.sections = D.historySections.slice();
       var first = (D.history[f.id] || {}).featured || (activeResidents(f)[0] || {}).room;
@@ -194,7 +195,7 @@
     var tp = tplById(def.tplId);
     if (!tp) return t(f, 'rep_err_tpl');
     if (def.kind === 'history' && !(def.residents && def.residents.length)) return t(f, 'rep_err_resident');
-    if (def.kind === 'brief' && !(def.sections && def.sections.length)) return t(f, 'rep_err_sections');
+    if ((def.kind === 'brief' || def.kind === 'changes') && !(def.sections && def.sections.length)) return t(f, 'rep_err_sections');
     if (!def.recipients || !def.recipients.length) return t(f, 'rep_err_recipients');
     if (tp.def.cond != null) {
       var c = Number(def.cond), base = tp.def.cond;
@@ -336,11 +337,121 @@
     return m[3] + '-' + String(mo).padStart(2, '0') + '-' + String(da).padStart(2, '0') + 'T' + ((s.match(/\d{2}:\d{2}/) || ['00:00'])[0]);
   }
 
+  function runChanges(def, f) {
+    var unitOf = {}; (D.residents[f.id] || []).forEach(function (r) { unitOf[r.room] = r.unit; });
+    var ch = D.changes[f.id] || {};
+    var groups = def.sections.map(function (k) {
+      return { id: k, lines: (ch[k] || []).filter(function (x) { var room = x.split(' ')[0]; return def.scope === 'all' || unitOf[room] === def.scope; }) };
+    });
+    return { kind: 'changes', groups: groups, count: groups.reduce(function (a, g) { return a + g.lines.length; }, 0), win: Number(def.win),
+             note: Number(def.win) > 24 ? t(f, 'chg_note') : null };
+  }
   function runReport(def, f) {
+    if (def.kind === 'changes') return runChanges(def, f);
     if (def.kind === 'brief') return runBrief(def, f);
     if (def.kind === 'history') return runHistory(def, f);
     return runList(def, f);
   }
+
+  /* ── Free-text questions: understand, find the template, list what still needs clarifying ── */
+  var ASK_INTENTS = [
+    { id: 'changes', re: /admission|discharg|transfer|changes since|overnight|aufnahme|entlass|verlegung|änderung|entrée|sortie|transfert|changement/ },
+    { id: 'history', re: /histor|trend|over time|verlauf|tendanc|évolution|evolution/ },
+    { id: 'brief', re: /daily brief|24.?h report|whole brief|tagesbericht|transmissions/ },
+    { id: 'care_level', re: /care grade|care level|significant.change|needs exceed|last assessment|pflegegrad|höherstuf|\bnba\b|\bgir\b|dépendance|réévaluation|mds/ },
+    { id: 'family', re: /famil|daughter|\bson\b|husband|wife|relative|angehörig|tochter|\bsohn\b|\bfille\b|\bfils\b|proche/ },
+    { id: 'weight', re: /weigh|gewicht|poids|lost weight|abgenommen/ },
+    { id: 'falls', re: /\bfall|\bfell\b|sturz|stürz|chute|tomb/ },
+    { id: 'refused', re: /refus|declin|verweiger|ablehn/ },
+    { id: 'appts', re: /appointment|\blabs?\b|transport|termin|labor|rendez|\brdv\b|bilan|consultation|this week|next week/ },
+    { id: 'intake', re: /\bate\b|\beat|meal|intake|food|lunch|dinner|gegessen|mahlzeit|\bessen|nahrung|repas|mang|alimenta|apport/ }
+  ];
+  var ASK_UNRELIABLE = [
+    { term: 'term_mood', re: /\bmood|stimmung|laune|humeur|\bmoral\b|happy|sad\b|traurig|triste/ },
+    { term: 'term_sleep', re: /sleep (well|badly|poorly)|sleep quality|schlafqualit|schläft schlecht|qualité du sommeil|dort mal/ },
+    { term: 'term_lonely', re: /lonel|einsam|isolé|solitude/ }
+  ];
+  var INTENT_TPL = { changes: 't-core-changes', history: 't-core-history', brief: 't-core-brief', family: 't-op-family', weight: 't-op-weight',
+    falls: 't-fac-falls', refused: 't-fac-refused', appts: 't-core-week', intake: 't-core-intake' };
+  function askNum(text, unitRe) { var m = text.match(new RegExp('(\\d+(?:[.,]\\d+)?)\\s*' + unitRe, 'i')); return m ? parseFloat(m[1].replace(',', '.')) : null; }
+  /* Which dimensions a kind of report needs, in the order the agent asks about them */
+  function askDims(def, tp) {
+    if (def.kind === 'history') return ['resident', 'win'];
+    if (def.kind === 'brief' || def.kind === 'changes') return ['win', 'scope'];
+    var d = ['scope'];
+    if (tp.def.cond != null && condOptions(tp).length > 1) d.push('cond');
+    if (winOptions(def).length > 1) d.push('win');
+    return d;
+  }
+  function condOptions(tp) {
+    var b = tp.def.cond, out = [b];
+    if (tp.def.strict === 'down') { [b - 1, b - 2].forEach(function (v) { if (v >= (tp.def.min != null ? tp.def.min : 0.5)) out.push(v); }); }
+    else { [b + 10, b + 25].forEach(function (v) { if (v <= 100) out.push(v); }); }
+    return out;
+  }
+  function winOptions(def) {
+    if (def.winOptions) return def.winOptions.slice();
+    if (def.intent === 'weight' || def.intent === 'care_level') return [];
+    if (def.winUnit === 'consec') return [2, 3];
+    if (def.winUnit === 'next') return [7, 14];
+    return [def.win, def.win * 2, 30].filter(function (v, i, a) { return a.indexOf(v) === i && v <= 90; });
+  }
+  function understand(text, f) {
+    var q = String(text || '').toLowerCase();
+    for (var i = 0; i < ASK_UNRELIABLE.length; i++) if (ASK_UNRELIABLE[i].re.test(q)) return { ok: false, reason: t(f, 'ref_term', { term: t(f, ASK_UNRELIABLE[i].term) }) };
+    var intent = null;
+    for (var j = 0; j < ASK_INTENTS.length; j++) if (ASK_INTENTS[j].re.test(q)) { intent = ASK_INTENTS[j].id; break; }
+    if (!intent) return { ok: false, reason: t(f, 'ref_unknown') };
+    var tplId = intent === 'care_level' ? 't-' + f.market.toLowerCase() + '-care' : INTENT_TPL[intent];
+    var tp = tplById(tplId), def = newDefinition(tplId, f), known = {}, notes = [];
+    def.name = (text.trim().charAt(0).toUpperCase() + text.trim().slice(1)).replace(/\?$/, '').slice(0, 70);
+    /* units */
+    f.units.forEach(function (u) { if (q.indexOf(u.toLowerCase()) >= 0) { def.scope = u; known.scope = true; } });
+    if (/all units|whole home|alle wohnbereiche|toutes les unités/.test(q)) known.scope = true;
+    /* resident for history */
+    if (def.kind === 'history') {
+      var rm = q.match(/(?:room|zimmer|zi\.?|chambre|ch\.?)\s*(\d+)/) || q.match(/\b(\d{2,3})\b/);
+      var hit = rm && activeResidents(f).filter(function (r) { return r.room === rm[1]; })[0];
+      if (!hit) activeResidents(f).forEach(function (r) { if (q.indexOf(r.name.toLowerCase().split(' ').slice(-1)[0]) >= 0) hit = r; });
+      if (hit) { def.residents = [hit.room]; known.resident = true; }
+    }
+    /* time window */
+    var h = askNum(q, '(?:h\\b|hours|stunden|std|heures)'), dys = askNum(q, '(?:days?|tagen?|jours?)');
+    if (/this month|last month|diesen monat|ce mois/.test(q) && !dys) dys = 30;
+    if (/this week|last week|diese woche|cette semaine/.test(q) && !dys) dys = 7;
+    if (h && def.winUnit === 'h') { def.win = h; known.win = true; }
+    else if (dys && def.winUnit !== 'h') { def.win = dys; known.win = true; }
+    /* schedule hints */
+    if (/monday|montag|lundi/.test(q)) def.schedule = 'mondays';
+    /* threshold: only stricter than the template */
+    var c = tp.def.cond != null ? askNum(q, '(?:%|percent|prozent|pour ?cent|times|mal|fois|falls?|stürze|chutes?)') : null;
+    if (c != null) {
+      var looser = tp.def.strict === 'down' ? c > tp.def.cond : c < tp.def.cond;
+      if (looser) { def.name = pick(tp.name, f); notes.push(t(f, 'ask_loosen', { base: tp.def.cond + (def.intent === 'weight' || def.intent === 'intake' ? ' %' : ''), layer: t(f, 'layer_' + tp.layer) })); }
+      else def.cond = c;
+      known.cond = true;
+    }
+    var missing = askDims(def, tp).filter(function (d) { return !known[d]; });
+    return { ok: true, def: def, tplName: pick(tp.name, f), missing: missing, notes: notes };
+  }
+  /* Options for one clarifying question, first = default */
+  function askOptions(dim, def, f) {
+    var tp = tplById(def.tplId), pct = def.intent === 'weight' || def.intent === 'intake' ? ' %' : '';
+    if (dim === 'scope') return [{ v: 'all', label: t(f, 'who_all') }].concat(f.units.map(function (u) { return { v: u, label: u }; }));
+    if (dim === 'cond') return condOptions(tp).map(function (v, i) { return { v: v, label: t(f, 'cond_' + def.intent) + ' ' + v + pct + (i === 0 ? ' (' + t(f, 'layer_' + tp.layer) + ')' : '') }; });
+    if (dim === 'win') return winOptions(def).sort(function (a, b) { return (b === def.win) - (a === def.win); }).map(function (v) {
+      return { v: v, label: def.winUnit === 'h' ? t(f, 'win_hours', { n: v }) : def.winUnit === 'consec' ? v + ' ' + t(f, 'win_consec') : t(f, def.winUnit === 'next' ? 'win_next' : 'win_days').replace('…', v) };
+    });
+    if (dim === 'resident') {
+      var feat = Object.keys(((D.history[f.id] || {}).residents) || {});
+      var pref = (D.history[f.id] || {}).featured;
+      var list = activeResidents(f).filter(function (r) { return feat.indexOf(r.room) >= 0; });
+      list.sort(function (a) { return a.room === pref ? -1 : 0; });
+      return list.slice(0, 5).map(function (r) { return { v: r.room, label: r.room + ' · ' + r.name }; });
+    }
+    return [];
+  }
+
   function listReports(f) {
     return Store.get('reports', []).filter(function (r) { return r.facilityId === f.id && r.def && r.def.tplId; });
   }
@@ -368,7 +479,6 @@
             { id: 'followups', items: by('followups') },
             { id: 'revenue', items: by('revenue') },
             { id: 'inspection', items: by('inspection') },
-            { id: 'week', week: D.week[f.id] },
             { id: 'myreports', reports: listReports(f).map(function (r) { var o = clone(r); o.preview = runReport(r.def, f); return o; }) }
           ],
           versions: { label: versionsLabel(f), model: MODEL }
@@ -418,6 +528,17 @@
           carried: (D.carried[f.id] || []).map(function (c) { var o = clone(c); o.fnTitle = roleTitle(f, c.fn); return o; }),
           calls: (D.calls[f.id] || []).map(function (c) { var o = clone(c); o.fnTitle = roleTitle(f, c.fn); return o; })
         };
+      });
+    },
+
+    /* Free-text question: what the agent understood, and the clarifying questions it still needs answered (with chip options) */
+    askQuestion: function (text, facilityId) {
+      return call('askQuestion', [text, facilityId], function () {
+        var f = fac(facilityId), u = understand(text, f);
+        if (!u.ok) return { ok: false, reason: u.reason, examples: [t(f, 'ex_1'), t(f, 'ex_2'), t(f, 'ex_3'), t(f, 'ex_4')] };
+        u.questions = u.missing.map(function (d) { return { dim: d, text: t(f, 'q_' + d + (d === 'cond' ? '_' + u.def.intent : '')), options: askOptions(d, u.def, f) }; })
+          .filter(function (q) { return q.options.length > 1; });
+        return u;
       });
     },
 
@@ -557,6 +678,23 @@
       });
     },
 
+    /* The week ahead as calendar events: appointments, labs and transport, with what still needs sorting out */
+    getWeek: function (facilityId) {
+      return call('getWeek', [facilityId], function () {
+        var f = fac(facilityId), year = +f.date.slice(0, 4);
+        var events = (D.week[f.id] || []).map(function (w) {
+          var m = w.date.match(/(\d{1,2})[\/.](\d{1,2})/), a = +m[1], b = +m[2];
+          var month = f.market === 'US' ? a : b, day = f.market === 'US' ? b : a;
+          var r = resident(f, w.room), txt = w.text.toLowerCase();
+          var kind = /lab|labor|bilan|blut|bmp|cbc/.test(txt) ? 'lab' : /transport|fahrdienst/.test(txt) && !/consult|kardio|cardio/.test(txt) ? 'transport' : 'appt';
+          return { date: year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0'), room: w.room, name: r ? r.name : '',
+                   text: w.text, warn: w.warn || null, kind: kind };
+        });
+        events.sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+        return { today: f.date, events: events };
+      });
+    },
+
     /* The leader's meeting agenda: which items to bring up, and who should hear each one */
     addToMeeting: function (itemId, functionId) {
       return call('addToMeeting', [itemId, functionId], function () {
@@ -600,7 +738,10 @@
   };
   function describe(def, f) {
     var parts = [];
-    if (def.kind === 'brief') {
+    if (def.kind === 'changes') {
+      parts.push(t(f, 'win_hours', { n: def.win }));
+      parts.push(def.sections.map(function (k) { return t(f, k); }).join(', '));
+    } else if (def.kind === 'brief') {
       parts.push(t(f, 'win_hours', { n: def.win }));
       parts.push(def.sections.length === D.briefSections.length ? t(f, 'all_sections') : t(f, 'n_sections', { n: def.sections.length }));
     } else if (def.kind === 'history') {

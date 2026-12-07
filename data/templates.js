@@ -9,7 +9,8 @@
                    'up' = higher value flags more). Thresholds can only be made stricter, never looser. */
 window.DATA = window.DATA || {};
 
-window.DATA.briefSections = ['changes', 'urgent', 'contradictions', 'followups', 'revenue', 'inspection', 'week'];
+window.DATA.briefSections = ['changes', 'urgent', 'contradictions', 'followups', 'revenue', 'inspection'];
+window.DATA.changeSections = ['admissions', 'discharges', 'transfers', 'falls'];
 window.DATA.historySections = ['weight', 'intake', 'falls', 'refusals', 'care', 'family', 'events'];
 
 window.DATA.templates = [
@@ -18,6 +19,13 @@ window.DATA.templates = [
     desc: { en: 'The morning brief. Change the window (e.g. 48 h for Mondays), units, sections or recipients.',
             de: 'Der Morgenbericht. Zeitraum (z. B. 48 Std. für Montage), Wohnbereiche, Abschnitte oder Empfänger anpassen.',
             fr: 'Le point du matin. Changez la fenêtre (ex. 72 h le lundi), les unités, les sections ou les destinataires.' },
+    def: { win: 24, winUnit: 'h', winOptions: [24, 48, 72], schedule: 'daily', recipients: ['nursing_lead'] } },
+
+  { id: 't-core-changes', layer: 'core', kind: 'changes',
+    name: { en: 'Changes since yesterday', de: 'Änderungen seit gestern', fr: 'Changements depuis hier' },
+    desc: { en: 'Admissions, discharges, transfers and falls. Change the window (e.g. 72 h on Mondays) or the units.',
+            de: 'Aufnahmen, Entlassungen, Verlegungen und Stürze. Zeitraum (z. B. 72 Std. am Montag) oder Wohnbereiche anpassen.',
+            fr: 'Entrées, sorties, transferts et chutes. Changez la fenêtre (ex. 72 h le lundi) ou les unités.' },
     def: { win: 24, winUnit: 'h', winOptions: [24, 48, 72], schedule: 'daily', recipients: ['nursing_lead'] } },
 
   { id: 't-core-history', layer: 'core', kind: 'history',

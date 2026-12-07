@@ -131,6 +131,14 @@ window.DATA.rules = [
     param: { v: 24, unit: 'h', op: '≤', dir: 'min' } },
 
   /* ── Facility ── */
+  { id: 'op.near_miss', layer: 'operator', version: '2.1', start: '2026-09-01', owner: 'Group QM',
+    name: { en: 'Near-fall (caught or lowered to the floor) → fall-risk review within', de: 'Beinahe-Sturz (aufgefangen) → Sturzrisiko neu bewerten innerhalb', fr: 'Quasi-chute (rattrapée) → réévaluer le risque de chute sous' },
+    plain: { en: 'A near-miss counts like a fall for the risk review, even without an incident report.', de: 'Ein Beinahe-Sturz zählt für die Risikobewertung wie ein Sturz, auch ohne Ereignisprotokoll.', fr: 'Une quasi-chute compte comme une chute pour la réévaluation, même sans déclaration.' },
+    param: { v: 72, unit: 'h', op: '≤', dir: 'min' } },
+  { id: 'op.pain', layer: 'operator', version: '2.1', start: '2026-09-01', owner: 'Group QM',
+    name: { en: 'Pain described in care but scored 0 → pain reassessment within', de: 'Schmerz in der Pflege beschrieben, aber mit 0 bewertet → Neubewertung innerhalb', fr: 'Douleur décrite aux soins mais cotée 0 → réévaluation sous' },
+    plain: { en: 'When nurses describe pain during care that the pain score does not show, the pain is reassessed and the physician informed.', de: 'Beschreiben Pflegekräfte Schmerzen, die der Schmerzwert nicht zeigt, wird neu bewertet und der Arzt informiert.', fr: 'Si les soignants décrivent une douleur que la cotation ne montre pas, la douleur est réévaluée et le médecin informé.' },
+    param: { v: 24, unit: 'h', op: '≤', dir: 'min' } },
   { id: 'fac.night', layer: 'facility', version: '1.4', start: '2026-08-15', owner: 'DON',
     name: { en: 'Night rounds on high fall-risk residents at least every', de: 'Nachtrunden bei hohem Sturzrisiko mindestens alle', fr: 'Rondes de nuit pour risque de chute élevé au moins toutes les' },
     plain: { en: 'Set by this facility after two night falls in September.', de: 'Von dieser Einrichtung nach zwei Nachtstürzen im September festgelegt.', fr: 'Fixé par l’établissement après deux chutes nocturnes en septembre.' },

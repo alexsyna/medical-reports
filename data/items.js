@@ -2,7 +2,9 @@
    section: urgent | contradictions | followups | revenue | inspection
    sev: high | medium | low      conf: confirmed | not_sure
    fn: suggested generic function (see roles.js)
-   voizeOnly: true when the item can only be found in voize capture, not in EHR fields */
+   voizeOnly: true when the item can only be found in voize capture, not in EHR fields
+   asked: when the brief found a gap it could not close from the records, the agent asked the nurse in the voize app.
+          { to, at, q, status: answered | waiting, a, aAt, effect } */
 window.DATA = window.DATA || {};
 
 window.DATA.items = {
@@ -16,7 +18,10 @@ window.DATA.items = {
         { q: 'Vitals at the 21:10 dose', a: 'HR 56, BP 108/64 → below the HR limit' },
         { q: 'Physician notification after 21:10', a: 'None found' },
         { q: 'Symptoms after the dose', a: 'Dizziness at 21:25 (voize)' }
-      ], notSure: [] },
+      ], asked: { to: 'Grace Adeyemi, LPN (night shift)', at: '05:30', q: 'Was a physician told about the 21:10 metoprolol dose given at HR 56?',
+        status: 'answered', aAt: '05:52', a: 'No. I wrote it in the report for day shift to call. He said he felt fine after.',
+        effect: 'Confirms the gap: nobody has called the physician yet.' },
+      notSure: [] },
 
     { id: '212', room: '212', section: 'urgent', sev: 'high', fn: 'medical_lead', conf: 'confirmed',
       title: 'Sleepy, poor intake for 3 meals, T 99.9, dark urine. No doctor contact',
@@ -40,6 +45,9 @@ window.DATA.items = {
         { q: 'Family notified', a: 'No. “To be notified in AM”' },
         { q: 'Prevention step in care plan', a: 'Floor mat: not in place (EHR), rolled up in corner (voize)' }
       ],
+      asked: { to: 'Grace Adeyemi, LPN (night shift)', at: '05:31', q: 'When did you last see Mr. Mbeki before you found him at 02:40? Was the floor mat in place then?',
+        status: 'answered', aAt: '05:44', a: 'Midnight round, he was asleep. The mat was rolled up against the wall already, I didn’t put it back.',
+        effect: 'Time on the floor: up to 2 h 40 min. The mat was out of place before the fall.' },
       notSure: [
         'Head strike unclear: resident denies, but BIMS 6 and the nurse is not sure. Treated as a possible head injury.',
         'Time on floor unknown: last check at midnight (voize), found 02:40. Up to 2 h 40 min.'
@@ -76,6 +84,8 @@ window.DATA.items = {
         { q: 'Why not done', a: 'Pain and fatigue on turning (voize)' },
         { q: 'Weight-bearing orders', a: 'Facility TTWB LLE ↔ hospital WBAT LLE' }
       ],
+      asked: { to: 'Tomasz Nowak, LPN (day shift)', at: '06:45', q: 'Which weight-bearing order is on Mr. Haddad’s hospital discharge papers: toe-touch (TTWB) or as tolerated (WBAT)?',
+        status: 'waiting', effect: 'Tomasz starts at 07:00. His answer will update this item before PT.' },
       notSure: ['Which weight-bearing order is correct is unknown until ortho confirms. The agent does not pick one.'] },
 
     { id: '202', room: '202', section: 'followups', sev: 'medium', fn: 'dietitian', conf: 'confirmed',
@@ -131,7 +141,41 @@ window.DATA.items = {
         { q: 'Family reaction', a: 'Upset, looking at other places (voize 10/24)' },
         { q: 'Earlier signals', a: '10/17: unhappy about glasses (voize)' },
         { q: 'In EHR', a: 'No family entry, no complaint logged' }
-      ], notSure: [] }
+      ], notSure: [] },
+
+    { id: '105', room: '105', section: 'revenue', sev: 'medium', fn: 'facility_director', conf: 'confirmed', voizeOnly: true,
+      title: 'Husband says he will complain to the state about the hearing aid',
+      why: 'Third time the hearing-aid batteries were flat at his visit. He mentioned the state ombudsman. The EHR only shows “batteries replaced”.',
+      impact: 'Complaint risk and a family losing trust',
+      rules: ['op.family'], notes: ['us-105-2', 'us-105-1'],
+      checked: [
+        { q: 'Family reaction', a: 'Angry, mentions the ombudsman (voize 10/24)' },
+        { q: 'Earlier signals', a: '10/11 and 10/18: batteries flat at visit (voize)' },
+        { q: 'In EHR', a: '“Batteries replaced”, no family entry' }
+      ], notSure: [] },
+
+    { id: '203', room: '203', section: 'inspection', sev: 'medium', fn: 'unit_lead', conf: 'confirmed', voizeOnly: true,
+      title: 'Near-fall in the bathroom, no incident report',
+      why: 'The CNA caught her as her knees gave way at the toilet. Not reported, so no fall-risk review. A surveyor would expect one after a near-miss.',
+      rules: ['op.near_miss'], notes: ['us-203-1', 'us-203-2'],
+      checked: [
+        { q: 'Near-fall described', a: 'Yes, 10/24 19:50 (voize)' },
+        { q: 'Incident report', a: 'None' },
+        { q: 'Fall-risk review', a: 'Last 08/2026' }
+      ], notSure: [] },
+
+    { id: '205', room: '205', section: 'followups', sev: 'medium', fn: 'medical_lead', conf: 'not_sure', voizeOnly: true,
+      title: 'Hip pain on turning, charted as pain 0/10',
+      why: 'She winces and says her right hip hurts every time she is turned. The EHR pain score is 0 three times. Possible untreated pain or an injury nobody has looked at.',
+      rules: ['op.pain'], notes: ['us-205-2', 'us-205-3', 'us-205-1'],
+      checked: [
+        { q: 'Pain described during care', a: '2 times in 24 h (voize)' },
+        { q: 'Pain score in EHR', a: '0/10 at 08:00, 14:00, 20:00' },
+        { q: 'Recent fall or injury', a: 'None recorded' }
+      ], notSure: ['Pain scores may be taken at rest, pain shows on movement. Not sure which reflects her state.'],
+      asked: { to: 'Maria Lopes, CNA (evening shift)', at: '05:33', q: 'When Mrs. Santangelo said her hip hurts, was it only when turning, or also at rest?',
+        status: 'answered', aAt: '06:02', a: 'Only when we turn her or lift the right leg. At rest she says it is fine.',
+        effect: 'Pain on movement only: the 0/10 at rest does not rule it out. Ask the physician to examine the hip.' } }
   ],
 
   de: [

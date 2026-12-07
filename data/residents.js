@@ -14,7 +14,7 @@ window.DATA.residents = {
     { room: '102', name: 'Patricia Brennan',      unit: 'Unit A', intake: [70, 65, 70],  weight30: -3.1, falls7: 0, refusals7: 0, needAreas: 1, family: 0, appts: [] },
     { room: '103', name: 'Doris Whitfield',       unit: 'Unit A', intake: [90, 90, 0],   weight30: 0,    falls7: 0, refusals7: 0, needAreas: 0, family: 0, appts: [{ in: 10, label: 'Orthopedics follow-up (discharged home)' }], status: 'away' },
     { room: '104', name: 'Robert Lindqvist',      unit: 'Unit A', intake: [60, 70, 75],  weight30: 0,    falls7: 0, refusals7: 0, needAreas: 0, family: 0, appts: [{ in: 1, label: 'Lab: BMP (AM)' }, { in: 5, label: 'Cardiology consult, Dr. Haskins (transport not documented)' }], note: 'new' },
-    { room: '105', name: 'Alicia Moreno-Diaz',    unit: 'Unit A', intake: [75, 70, 70],  weight30: -0.8, falls7: 0, refusals7: 0, needAreas: 0, family: 0, appts: [] },
+    { room: '105', name: 'Alicia Moreno-Diaz',    unit: 'Unit A', intake: [75, 70, 70],  weight30: -0.8, falls7: 0, refusals7: 0, needAreas: 0, family: 3, appts: [] },
     { room: '106', name: 'Samir Haddad',          unit: 'Unit A', intake: [60, 55, 60],  weight30: 0,    falls7: 0, refusals7: 0, needAreas: 1, family: 0, appts: [{ in: 10, label: 'Orthopedics follow-up' }], note: 'new' },
     { room: '107', name: 'Thanh Pham',            unit: 'Unit A', intake: [80, 70, 75],  weight30: -0.9, falls7: 0, refusals7: 0, needAreas: 0, family: 0, appts: [] },
     { room: '108', name: 'Gina Castellano',       unit: 'Unit A', intake: [50, 45, 40],  weight30: 0,    falls7: 0, refusals7: 0, needAreas: 0, family: 0, appts: [{ in: 2, label: 'Lab: CBC and BMP' }], note: 'new' },
