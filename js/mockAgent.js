@@ -1,6 +1,6 @@
 /* Mocked agent API.
    Same functions a real backend would offer. Every call returns a Promise after a
-   simulated 400–1200 ms delay. Results are deterministic: computed only from the
+   simulated 400–1200 ms delay for actions (page reads answer at once). Results are deterministic: computed only from the
    data files and the saved state (rule changes, reports, feedback, assignments).
    To connect a real backend later, replace the bodies of these functions with fetch() calls. */
 (function () {
@@ -36,7 +36,11 @@
   function t(f, k, v) { return I.t(f.lang, k, v); }
   function pick(o, f) { return I.pick(o, f.lang); }
   function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  /* Opening a page reads what the agent already prepared overnight, so it answers at once.
+     Actions the leader starts (preview, ask, save, rule changes, setup steps) take 400–1200 ms, as if the agent were working. */
+  var INSTANT = { getBrief: 1, getEvidence: 1, getMeetingView: 1, getRules: 1, getWeek: 1, getTemplates: 1, newDefinition: 1, getTranscript: 1, getTasks: 1 };
   function call(name, args, fn) {
+    if (INSTANT[name]) return Promise.resolve().then(fn);
     var ms = 400 + (hash(name + JSON.stringify(args)) % 801);
     return new Promise(function (resolve, reject) {
       setTimeout(function () { try { resolve(fn()); } catch (e) { reject(e); } }, ms);
@@ -452,6 +456,16 @@
     return [];
   }
 
+
+  /* ── Tasks from the AI meeting ── */
+  function tasksFor(f) {
+    var M = D.meetings[f.id] || { earlier: [] }, done = Store.get('taskDone', {});
+    var mine = (Store.get('tasks', {})[f.id] || []);
+    return M.earlier.concat(mine).map(function (x) {
+      var o = clone(x); o.owner = person(f, x.fn); o.done = !!done[x.id]; return o;
+    }).sort(function (a, b) { return (a.due + (a.time || '')) < (b.due + (b.time || '')) ? -1 : 1; });
+  }
+
   function listReports(f) {
     return Store.get('reports', []).filter(function (r) { return r.facilityId === f.id && r.def && r.def.tplId; });
   }
@@ -539,6 +553,49 @@
         u.questions = u.missing.map(function (d) { return { dim: d, text: t(f, 'q_' + d + (d === 'cond' ? '_' + u.def.intent : '')), options: askOptions(d, u.def, f) }; })
           .filter(function (q) { return q.options.length > 1; });
         return u;
+      });
+    },
+
+    /* AI meeting: the recorded transcript (speaker names resolved), and the tasks voize extracts from it */
+    getTranscript: function (facilityId) {
+      return call('getTranscript', [facilityId], function () {
+        var f = fac(facilityId), M = D.meetings[f.id] || { transcript: [] };
+        return M.transcript.map(function (l) { var o = clone(l); o.speaker = person(f, l.who); return o; });
+      });
+    },
+    extractTasks: function (facilityId) {
+      return call('extractTasks', [facilityId], function () {
+        var f = fac(facilityId), M = D.meetings[f.id] || { tasks: [] };
+        return M.tasks.map(function (x, i) { var o = clone(x); o.key = 'x' + i; o.owner = person(f, x.fn); return o; });
+      });
+    },
+    addTasks: function (tasks, facilityId) {
+      return call('addTasks', [tasks, facilityId], function () {
+        var f = fac(facilityId), all = Store.get('tasks', {}), seq = Store.get('taskSeq', 0);
+        all[f.id] = all[f.id] || [];
+        tasks.forEach(function (x) { seq++; all[f.id].push({ id: f.id + '-t' + seq, fn: x.fn, text: x.text, room: x.room, item: x.item, due: x.due, time: x.time || '', source: t(f, 'task_src_today', { time: f.meeting }) }); });
+        Store.set('tasks', all); Store.set('taskSeq', seq);
+        return { ok: true, n: tasks.length };
+      });
+    },
+    getTasks: function (facilityId) {
+      return call('getTasks', [facilityId], function () { return tasksFor(fac(facilityId)); });
+    },
+    setTaskDone: function (taskId, done) {
+      return call('setTaskDone', [taskId, done], function () {
+        var d = Store.get('taskDone', {}); if (done) d[taskId] = true; else delete d[taskId]; Store.set('taskDone', d); return { ok: true };
+      });
+    },
+    /* Beta: put every item not yet on the agenda on it, each with the person the agent suggests */
+    autoAssignAll: function (facilityId) {
+      return call('autoAssignAll', [facilityId, Store.get('agenda', {})], function () {
+        var f = fac(facilityId), a = Store.get('agenda', {}), done = Store.get('done', {}), n = 0;
+        buildItems(f).forEach(function (it) {
+          if (done[it.id] || a[it.id]) return;
+          a[it.id] = { fn: it.fn === f.user.fn ? 'team' : it.fn, discussed: false, auto: true }; n++;
+        });
+        Store.set('agenda', a);
+        return { ok: true, n: n };
       });
     },
 
@@ -682,7 +739,7 @@
     getWeek: function (facilityId) {
       return call('getWeek', [facilityId], function () {
         var f = fac(facilityId), year = +f.date.slice(0, 4);
-        var events = (D.week[f.id] || []).map(function (w) {
+        var events = (D.week[f.id] || []).concat((D.weekPast || {})[f.id] || []).map(function (w) {
           var m = w.date.match(/(\d{1,2})[\/.](\d{1,2})/), a = +m[1], b = +m[2];
           var month = f.market === 'US' ? a : b, day = f.market === 'US' ? b : a;
           var r = resident(f, w.room), txt = w.text.toLowerCase();
@@ -691,14 +748,14 @@
                    text: w.text, warn: w.warn || null, kind: kind };
         });
         events.sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
-        return { today: f.date, events: events };
+        return { today: f.date, events: events, tasks: tasksFor(f) };
       });
     },
 
     /* The leader's meeting agenda: which items to bring up, and who should hear each one */
     addToMeeting: function (itemId, functionId) {
       return call('addToMeeting', [itemId, functionId], function () {
-        var a = Store.get('agenda', {}); a[itemId] = { fn: functionId, discussed: !!(a[itemId] && a[itemId].discussed) }; Store.set('agenda', a);
+        var a = Store.get('agenda', {}); a[itemId] = { fn: functionId, discussed: !!(a[itemId] && a[itemId].discussed) }; Store.set('agenda', a);  /* a person chosen by the leader is no longer an automatic suggestion */
         return { ok: true };
       });
     },
@@ -727,6 +784,7 @@
   Agent.local = {
     roleTitle: function (fid, fn) { return roleTitle(fac(fid), fn); },
     person: function (fid, fn) { return person(fac(fid), fn); },
+    tasks: function (fid) { return tasksFor(fac(fid)); },
     defaultRecipient: function (fid, it) { return defaultRecipient(fac(fid), it); },
     onAgenda: function (fid, itemId) { var a = Store.get('agenda', {})[itemId]; return a ? { fn: a.fn, discussed: a.discussed, person: person(fac(fid), a.fn) } : null; },
     sentTo: function (fid, itemId) { var s = Store.get('sent', {})[itemId]; return s ? person(fac(fid), s.fn) : null; },

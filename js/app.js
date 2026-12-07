@@ -112,13 +112,14 @@
             D.facilities.map(function (x) {
               return '<button type="button" class="' + (x.id === f.id ? 'on' : '') + '" data-action="market" data-fac="' + x.id + '" aria-pressed="' + (x.id === f.id) + '" title="' + esc(x.name) + '">' + esc(x.market) + '</button>';
             }).join('') + '</div><small>' + esc(t('demo_market_hint')) + '</small></div>' +
+          '<a class="dm-item" role="menuitem" href="#/quality" data-action="close-menu"><span class="dm-ic" aria-hidden="true">✓</span><span><span class="dm-t">' + esc(t('demo_quality')) + '</span><small>' + esc(t('demo_quality_hint')) + '</small></span></a>' +
           '<a class="dm-item" role="menuitem" href="#/setup" data-action="close-menu"><span class="dm-ic" aria-hidden="true">⚙</span><span><span class="dm-t">' + esc(t('demo_setup')) + '</span><small>' + esc(t('demo_setup_hint')) + '</small></span></a>' +
           '<button class="dm-item dm-reset" role="menuitem" data-action="reset"><span class="dm-ic" aria-hidden="true">↺</span>' + esc(t('reset_demo')) + '</button>' +
         '</div></div>';
-    var tabs = [['today', 'nav_today'], ['meeting', 'nav_meeting'], ['week', 'nav_week'], ['reports', 'nav_reports'], ['rules', 'nav_rules']];
+    var tabs = [['today', 'nav_today'], ['reports', 'nav_reports'], ['meeting', 'nav_meeting'], ['week', 'nav_week'], ['rules', 'nav_rules']];
     var active = r.name === 'evidence' ? 'today' : r.name;  /* setup is reached from the demo menu only */
     $('#nav').innerHTML = tabs.map(function (x) {
-      return '<a href="#/' + x[0] + '"' + (active === x[0] ? ' class="active" aria-current="page"' : '') + '>' + esc(t(x[1])) + '</a>';
+      return '<a href="#/' + x[0] + '"' + (active === x[0] ? ' class="active" aria-current="page"' : '') + '>' + esc(t(x[1])) + (x[0] === 'week' || x[0] === 'meeting' ? ' <span class="beta">beta</span>' : '') + '</a>';
     }).join('');
   }
 
@@ -130,10 +131,11 @@
       case 'today': return viewToday(tok, view);
       case 'evidence': return viewEvidence(tok, view, r.arg);
       case 'meeting': return viewMeeting(tok, view);
-      case 'week': return viewWeek(tok, view);
+      case 'week': return viewWeek(tok, view, r.arg);
       case 'reports': return viewReports(view, r.arg);
       case 'rules': return viewRules(tok, view);
       case 'setup': return window.SetupView.render(view, r.arg);
+      case 'quality': return window.QualityView.render(view, r.arg);
       default:
         view.innerHTML = '<div class="empty-page"><h1>' + esc(t('not_found')) + '</h1><a class="btn" href="#/today">' + esc(t('go_today')) + '</a></div>';
     }
@@ -141,7 +143,7 @@
 
   /* ── Today ── */
   function viewToday(tok, view) {
-    loading(view);
+    /* no spinner: the page opens with the agent's prepared results */
     var f = F();
     return A.getBrief(f.id, f.date, { missing: missing() }).then(function (b) {
       if (tok !== token) return;
@@ -224,10 +226,10 @@
       var rep = topReps.filter(function (r) { return 'rep:' + r.id === fl.cat; })[0];
       h += '<section class="sec" id="item-list"><div class="panel"><header class="card-h"><span class="rname">📄 ' + esc(rep.def.name) + '</span><span class="badges">' + layerBadge(rep) + '</span></header>' +
         '<p class="muted small">' + esc(A.local.describeDefinition(rep.def, fid())) + '</p><div class="preview">' + reportResult(rep.preview, false) + '</div>' +
-        '<p class="muted small"><a href="#/reports">' + esc(t('rep_open_list')) + ' →</a></p></div></section>';
+        '<p class="muted small"><a href="#/reports/saved">' + esc(t('rep_open_list')) + ' →</a></p></div></section>';
     } else if (showChanges) {
       h += '<section class="sec" id="item-list"><div class="panel">' + reportResult(changesResult(ch, 24), false) +
-        '<p class="muted small">' + esc(t('chg_as_report')) + ' <a href="#/reports">' + esc(t('rep_title')) + ' →</a></p></div></section>';
+        '<p class="muted small">' + esc(t('chg_as_report')) + ' <a href="#/reports/templates">' + esc(t('sub_tpl')) + ' →</a></p></div></section>';
     } else {
       h += '<section class="sec" id="item-list"><div class="cards">' + list.map(card).join('') + '</div>' +
         (!list.length ? '<p class="empty">' + esc(active ? t('flt_none') : t('all_done')) + '</p>' : '') + '</section>';
@@ -285,7 +287,7 @@
 
   /* ── Evidence ── */
   function viewEvidence(tok, view, id) {
-    loading(view);
+    /* no spinner: the page opens with the agent's prepared results */
     return A.getEvidence(id, { missing: missing(), facilityId: fid() }).then(function (ev) {
       if (tok !== token) return;
       lastEv = ev; drawEvidence();
@@ -349,7 +351,7 @@
 
   /* ── Meeting ── */
   function viewMeeting(tok, view, quiet) {
-    if (!quiet) loading(view);
+    /* no spinner: the page opens with the agent's prepared results */
     return A.getMeetingView(fid(), { missing: missing() }).then(function (m) {
       if (tok !== token) return;
       lastMeeting = m; drawMeeting();
@@ -364,8 +366,9 @@
         return '<option value="' + fn + '"' + (fn === it.agenda.fn ? ' selected' : '') + '>' + esc(p.name + (p.title ? ' · ' + p.title : '')) + '</option>';
       }).join('') + '</select>';
     };
-    var h = '<header class="page-h"><h1>' + esc(t('meet_title', { time: m.meeting })) + '</h1><p class="sub">' + esc(t('meet_sub')) + '</p></header>' +
+    var h = '<header class="page-h"><h1>' + esc(t('meet_title', { time: m.meeting })) + ' <span class="beta">beta</span></h1><p class="sub">' + esc(t('meet_sub')) + '</p></header>' +
       (m.dataStatus && !m.dataStatus.complete ? '<div class="alert warn" role="alert">⚠ ' + esc(t('missing_banner', { time: m.dataStatus.lastReceived })) + '</div>' : '') +
+      '<section class="panel rec" id="rec"></section>' +
       '<div class="meeting"><div id="meeting-grid" class="agenda">' +
       (m.groups.length ? '' : '<p class="empty panel">' + esc(t('meet_empty')) + '</p>') +
       m.groups.map(function (g) {
@@ -373,8 +376,9 @@
           (g.person.title ? ' <small>' + esc(g.person.title) + '</small>' : '') + ' <span class="count">' + g.items.length + '</span></h2>' +
           g.items.map(function (it) {
             var d = it.agenda.discussed;
-            return '<div class="mitem sev-' + it.sev + (d ? ' discussed' : '') + '" data-item="' + esc(it.id) + '"><div class="mtop"><b>' + esc(it.room) + '</b> <span>' + esc(it.name) + '</span>' +
-              sevBadge(it.sev) + (it.voizeOnly ? badge('voize', t('only_voize')) : '') + (it.conf === 'not_sure' ? '<span class="conf conf-no">? ' + esc(t('conf_short')) + '</span>' : '') + '</div>' +
+            return '<div class="mitem' + (d ? ' discussed' : '') + (it.agenda.auto ? ' auto' : '') + '" data-item="' + esc(it.id) + '"><div class="mtop"><b>' + esc(it.room) + '</b> <span>' + esc(it.name) + '</span>' +
+              sevBadge(it.sev) + (it.voizeOnly ? badge('voize', t('only_voize')) : '') + (it.conf === 'not_sure' ? '<span class="conf conf-no">? ' + esc(t('conf_short')) + '</span>' : '') +
+              (it.agenda.auto ? '<span class="auto-tag"' + tipAttr(t('auto_tag_tip')) + '>✦ ' + esc(t('auto_tag')) + '</span>' : '') + '</div>' +
               '<p>' + esc(it.title) + '</p><div class="mact">' +
               '<button class="btn small' + (d ? ' done-on' : '') + '" data-action="discussed" data-id="' + esc(it.id) + '" aria-pressed="' + d + '">' + (d ? '✓ ' + esc(t('meet_discussed')) : esc(t('meet_mark'))) + '</button>' +
               moveSel(it) +
@@ -383,7 +387,9 @@
               '<button class="icon-x" data-action="meet-remove" data-id="' + esc(it.id) + '" title="' + esc(t('meet_remove')) + '" aria-label="' + esc(t('meet_remove')) + '">✕</button></div></div>';
           }).join('') + '</section>';
       }).join('') + '</div>' +
-      '<aside class="mside"><section class="panel" id="not-yet"><h2>' + esc(t('meet_not_yet')) + ' <span class="count">' + m.others.length + '</span></h2><ul class="plain not-yet">' +
+      '<aside class="mside"><section class="panel" id="not-yet"><h2>' + esc(t('meet_not_yet')) + ' <span class="count">' + m.others.length + '</span></h2>' +
+        (m.others.length ? '<button class="btn small auto-btn" data-action="auto-assign"' + tipAttr(t('auto_tip')) + '>✦ ' + esc(t('auto_assign')) + ' <span class="beta">beta</span></button>' : '') +
+        '<ul class="plain not-yet">' +
         m.others.map(function (it) {
           return '<li class="sev-' + it.sev + '"><div><b>' + esc(it.room) + '</b> ' + esc(it.title) + '<div>' + sevBadge(it.sev) + (it.voizeOnly ? ' ' + badge('voize', t('only_voize')) : '') + '</div></div>' +
             '<button class="btn small" data-action="meet-open" data-id="' + esc(it.id) + '">' + esc(t('meet_add_short')) + '</button></li>';
@@ -398,70 +404,157 @@
             '<div class="muted">' + esc(c.fnTitle) + (c.item ? ' · <a href="#/evidence/' + encodeURIComponent(c.item) + '">' + esc(t('act_evidence')) + ' →</a>' : '') + '</div></div></li>';
         }).join('') + '</ul></section></aside></div>';
     view.innerHTML = h;
+    drawRec();
+  }
+
+  /* ── AI meeting recorder: live transcript → tasks voize extracts → the leader confirms → voize Calendar ── */
+  var rec = { state: 'idle', lines: [], shown: 0, tasks: [], keep: {}, fid: null, n: 0 };
+  function mmss(sec) { return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+  function drawRec() {
+    var el = $('#rec'); if (!el) return;
+    if (rec.fid && rec.fid !== fid()) rec = { state: 'idle', lines: [], shown: 0, tasks: [], keep: {}, fid: null, n: 0 };
+    var head = '<header class="rec-h"><div><h2>' + esc(t('rec_title')) + '</h2><p class="muted small">' + esc(t('rec_sub')) + '</p></div>';
+    var line = function (l) {
+      return '<li class="' + (l.task != null ? 'has-task' : '') + '"><span class="rec-t">' + mmss(l.t) + '</span><b>' + esc(l.speaker.name) + '</b> <span class="muted small">' + esc(l.speaker.title) + '</span>' +
+        '<p>' + esc(l.text) + (l.task != null ? ' <span class="rec-tag">✦ ' + esc(t('rec_task_hint')) + '</span>' : '') + '</p></li>';
+    };
+    if (rec.state === 'idle') {
+      el.innerHTML = head + '<button class="btn rec-btn" data-action="rec-start">● ' + esc(t('rec_start')) + '</button></header>';
+      return;
+    }
+    if (rec.state === 'recording') {
+      var last = rec.lines[rec.shown - 1];
+      el.innerHTML = head + '<div class="rec-live"><span class="rec-dot" aria-hidden="true"></span>' + esc(t('rec_live')) + ' · ' + mmss(last ? last.t : 0) +
+        '<button class="btn rec-btn stop" data-action="rec-stop">■ ' + esc(t('rec_stop')) + '</button></div></header>' +
+        '<ol class="rec-lines" aria-live="polite">' + rec.lines.slice(0, rec.shown).map(line).join('') + '</ol>' +
+        (rec.shown >= rec.lines.length ? '<p class="muted small">' + esc(t('rec_wait')) + '</p>' : '');
+      var ol = el.querySelector('.rec-lines'); if (ol) ol.scrollTop = ol.scrollHeight;
+      return;
+    }
+    var transcript = '<details class="rec-tr"><summary>' + esc(t('rec_transcript', { n: rec.lines.length })) + '</summary><ol class="rec-lines">' + rec.lines.map(line).join('') + '</ol></details>';
+    if (rec.state === 'extracting') { el.innerHTML = head + '</header>' + transcript + '<div class="loading small" role="status"><span class="spinner"></span>' + esc(t('rec_extracting')) + '</div>'; return; }
+    if (rec.state === 'review') {
+      var people = D.assignable;
+      var nSel = rec.tasks.filter(function (x) { return rec.keep[x.key] !== false; }).length;
+      el.innerHTML = head + '</header>' + transcript + '<h3 class="rec-found">✦ ' + esc(t('rec_found', { n: rec.tasks.length })) + '</h3>' +
+        '<table class="su-t rec-tasks"><thead><tr><th></th><th>' + esc(t('rec_what')) + '</th><th>' + esc(t('rec_owner')) + '</th><th>' + esc(t('rec_due')) + '</th></tr></thead><tbody>' +
+        rec.tasks.map(function (x) {
+          var on = rec.keep[x.key] !== false;
+          return '<tr class="' + (on ? '' : 'off') + '"><td><input type="checkbox" data-rec-keep="' + x.key + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(t('rec_keep')) + '"></td>' +
+            '<td><input class="sf-i" data-rec-text="' + x.key + '" value="' + esc(x.text) + '"><div class="muted small">' + esc(t('room')) + ' ' + esc(x.room) + '</div></td>' +
+            '<td><select class="sf-i" data-rec-fn="' + x.key + '">' + people.map(function (fn) { var p = A.local.person(fid(), fn); return '<option value="' + fn + '"' + (fn === x.fn ? ' selected' : '') + '>' + esc(p.name + ' · ' + p.title) + '</option>'; }).join('') + '</select></td>' +
+            '<td><input class="sf-i" type="date" data-rec-due="' + x.key + '" value="' + esc(x.due) + '">' + (x.time ? '<div class="muted small">' + esc(x.time) + '</div>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table>' +
+        '<div class="rec-act"><button class="btn ghost" data-action="rec-reset">' + esc(t('mail_cancel')) + '</button><button class="btn primary" data-action="rec-add"' + (nSel ? '' : ' disabled') + '>' + esc(t('rec_add', { n: nSel })) + '</button></div>';
+      return;
+    }
+    el.innerHTML = head + '<button class="btn small ghost" data-action="rec-reset">' + esc(t('rec_again')) + '</button></header>' + transcript +
+      '<p class="ok-text">✓ ' + esc(t('rec_added', { n: rec.n })) + ' <a href="#/week/tasks">' + esc(t('rec_open_cal')) + ' →</a></p>';
+  }
+  function recTick() {
+    if (rec.state !== 'recording' || !$('#rec')) return;
+    if (rec.shown < rec.lines.length) { rec.shown++; drawRec(); setTimeout(recTick, 1100); }
   }
 
   /* ── Week ahead: a 7-day calendar starting today, with what still needs sorting out ── */
-  var weekPage = 0, lastWeek = null;
-  function viewWeek(tok, view) {
-    loading(view);
+  var weekPage = 0, lastWeek = null, weekSub = 'week';
+  function viewWeek(tok, view, arg) {
+    weekSub = arg === 'tasks' ? 'tasks' : 'week';
     return A.getWeek(fid()).then(function (w) { if (tok !== token) return; lastWeek = w; drawWeek(); });
   }
   function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function calHeader(w) {
+    var open = w.tasks.filter(function (x) { return !x.done; }).length;
+    return '<header class="page-h"><h1>' + esc(t('week_title')) + ' <span class="beta">beta</span></h1><p class="sub">' + esc(t('cal_sub')) + '</p></header>' +
+      '<nav class="q-tabs sub-tabs" aria-label="' + esc(t('week_title')) + '">' + [['week', t('sub_week'), null, '#/week'], ['tasks', t('sub_tasks'), open, '#/week/tasks']].map(function (x) {
+        return '<a href="' + x[3] + '" class="' + (weekSub === x[0] ? 'on' : '') + '"' + (weekSub === x[0] ? ' aria-current="page"' : '') + '>' + esc(x[1]) + (x[2] != null ? ' <span class="count">' + x[2] + '</span>' : '') + '</a>';
+      }).join('') + '</nav>';
+  }
+  function taskRow(x, f) {
+    var due = new Date(x.due + 'T12:00:00').toLocaleDateString(f.locale, { weekday: 'short', day: 'numeric', month: 'short' });
+    return '<li class="task' + (x.done ? ' done' : '') + '"><button class="task-chk" data-action="task-done" data-id="' + esc(x.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(t('task_mark')) + '">' + (x.done ? '✓' : '') + '</button>' +
+      '<div class="task-body"><p>' + esc(x.text) + '</p><div class="muted small">' + esc(x.owner.name + ' · ' + x.owner.title) + ' · ' + esc(due + (x.time ? ' ' + x.time : '')) + ' · ' + esc(x.source) +
+      (x.item ? ' · <a href="#/evidence/' + encodeURIComponent(x.item) + '">' + esc(t('room')) + ' ' + esc(x.room) + ' →</a>' : x.room ? ' · ' + esc(t('room')) + ' ' + esc(x.room) : '') + '</div></div></li>';
+  }
   function drawWeek() {
     var w = lastWeek, f = F(), view = $('#view'); if (!w) return;
+    if (weekSub === 'tasks') {
+      var g = { overdue: [], today: [], next: [], done: [] };
+      w.tasks.forEach(function (x) { if (x.done) g.done.push(x); else if (x.due < w.today) g.overdue.push(x); else if (x.due === w.today) g.today.push(x); else g.next.push(x); });
+      var h = calHeader(w);
+      if (!w.tasks.length) h += '<p class="empty panel">' + esc(t('tasks_empty')) + ' <a href="#/meeting">' + esc(t('nav_meeting')) + ' →</a></p>';
+      ['overdue', 'today', 'next', 'done'].forEach(function (k) {
+        if (!g[k].length) return;
+        h += '<section class="panel task-g task-' + k + '"><h2>' + esc(t('task_' + k)) + ' <span class="count">' + g[k].length + '</span></h2><ul class="plain tasks">' + g[k].map(function (x) { return taskRow(x, f); }).join('') + '</ul></section>';
+      });
+      view.innerHTML = h; return;
+    }
     var start = new Date(w.today + 'T12:00:00'); start.setDate(start.getDate() + weekPage * 7);
     var days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { var d = new Date(start); d.setDate(d.getDate() + i); return d; });
     var fmt = function (d, o) { return d.toLocaleDateString(f.locale, o); };
-    var range = fmt(days[0], { day: 'numeric', month: 'short' }) + ' – ' + fmt(days[6], { day: 'numeric', month: 'short', year: 'numeric' });
-    var kinds = ['appt', 'lab', 'transport'];
+    var range = fmt(days[0], { day: 'numeric', month: 'short' }) + ' – ' + fmt(days[6], { day: 'numeric', month: 'short', year: 'numeric' }) + (weekPage < 0 ? ' · ' + t('week_past') : '');
+    var kinds = ['appt', 'lab', 'transport', 'task'];
     var ev = function (e) {
-      return '<li class="cal-ev k-' + e.kind + (e.warn ? ' warn' : '') + '"><span class="cal-k">' + esc(t('k_' + e.kind)) + '</span>' +
+      return '<li class="cal-ev k-' + e.kind + (e.warn ? ' warn' : '') + (e.date < w.today ? ' past' : '') + '"><span class="cal-k">' + esc(t('k_' + e.kind)) + '</span>' +
         '<b>' + esc(e.room) + (e.name ? ' · ' + esc(e.name) : '') + '</b><span>' + esc(e.text) + '</span>' +
         (e.warn ? '<span class="cal-warn">⚠ ' + esc(e.warn) + '</span>' : '') + '</li>';
     };
+    var tk = function (x) {
+      var late = !x.done && x.due < w.today;
+      return '<li class="cal-ev k-task' + (x.done ? ' done' : '') + (late ? ' late' : '') + '"><div class="cal-task">' +
+        '<button class="task-chk sm" data-action="task-done" data-id="' + esc(x.id) + '" aria-pressed="' + x.done + '" aria-label="' + esc(x.done ? t('task_undo') : t('task_mark')) + '"' + tipAttr(x.done ? t('task_undo') : t('task_mark')) + '>' + (x.done ? '✓' : '') + '</button>' +
+        '<div><span class="cal-k">' + esc(t('k_task')) + (x.time ? ' · ' + esc(x.time) : '') + (late ? ' · ' + esc(t('task_overdue')) : '') + '</span>' +
+        '<b>' + esc(x.owner.name) + '</b><span>' + esc(x.text) + '</span></div></div></li>';
+    };
     var todo = w.events.filter(function (e) { return e.warn && e.date >= w.today; });
-    var h = '<header class="page-h week-head"><div><h1>' + esc(t('week_title')) + '</h1><p class="sub">' + esc(t('week_sub')) + '</p></div>' +
-      '<div class="week-nav"><button class="btn small" data-action="week-nav" data-d="-1"' + (weekPage <= 0 ? ' disabled' : '') + ' aria-label="' + esc(t('week_prev')) + '">‹</button>' +
+    var h2 = calHeader(w) + '<div class="week-head"><div class="week-nav"><button class="btn small" data-action="week-nav" data-d="-1" aria-label="' + esc(t('week_prev')) + '">‹</button>' +
       '<span class="week-range">' + esc(range) + '</span>' +
       '<button class="btn small" data-action="week-nav" data-d="1" aria-label="' + esc(t('week_next')) + '">›</button>' +
-      (weekPage ? '<button class="btn small ghost" data-action="week-nav" data-d="0">' + esc(t('week_today')) + '</button>' : '') + '</div></header>';
+      (weekPage ? '<button class="btn small ghost" data-action="week-nav" data-d="0">' + esc(t('week_today')) + '</button>' : '') + '</div></div>';
     if (todo.length) {
-      h += '<section class="panel week-todo"><h2>⚠ ' + esc(t('week_todo_title')) + ' <span class="count">' + todo.length + '</span></h2><ul class="plain">' + todo.map(function (e) {
+      h2 += '<section class="panel week-todo"><h2>⚠ ' + esc(t('week_todo_title')) + ' <span class="count">' + todo.length + '</span></h2><ul class="plain">' + todo.map(function (e) {
         return '<li><b>' + esc(fmt(new Date(e.date + 'T12:00:00'), { weekday: 'short', day: 'numeric', month: 'short' })) + '</b> · ' + esc(e.room) + (e.name ? ' ' + esc(e.name) : '') + ' · ' + esc(e.text) + ' <span class="badge warn">' + esc(e.warn) + '</span></li>';
       }).join('') + '</ul></section>';
     }
-    h += '<div class="cal" role="grid" aria-label="' + esc(range) + '">' + days.map(function (d) {
-      var key = isoDay(d), list = w.events.filter(function (e) { return e.date === key; }), today = key === w.today;
+    h2 += '<div class="cal" role="grid" aria-label="' + esc(range) + '">' + days.map(function (d) {
+      var key = isoDay(d), list = w.events.filter(function (e) { return e.date === key; }), tl = w.tasks.filter(function (x) { return x.due === key; }), today = key === w.today;
       var we = d.getDay() === 0 || d.getDay() === 6;
       return '<section class="cal-day' + (today ? ' today' : '') + (we ? ' weekend' : '') + '" role="gridcell" aria-label="' + esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">' +
         '<header><span class="cal-wd">' + esc(fmt(d, { weekday: 'short' })) + '</span><span class="cal-d">' + d.getDate() + '</span>' + (today ? '<span class="cal-today">' + esc(t('week_today')) + '</span>' : '') + '</header>' +
-        (list.length ? '<ul class="cal-list">' + list.map(ev).join('') + '</ul>' : '<p class="cal-none">' + esc(t('week_none')) + '</p>') + '</section>';
+        (list.length || tl.length ? '<ul class="cal-list">' + tl.map(tk).join('') + list.map(ev).join('') + '</ul>' : '<p class="cal-none">' + esc(t('week_none')) + '</p>') + '</section>';
     }).join('') + '</div>' +
       '<p class="cal-legend">' + kinds.map(function (k) { return '<span class="cal-k k-' + k + '">' + esc(t('k_' + k)) + '</span>'; }).join(' ') + '</p>';
-    view.innerHTML = h;
+    view.innerHTML = h2;
   }
 
   /* ── Reports: start from a template, change its dimensions, preview, save ── */
   var RECIPIENTS = ['nursing_lead', 'unit_lead', 'medical_lead', 'quality_lead', 'facility_director', 'dietitian'];
-  /* My reports: the saved reports are the page. Each can be run now or edited; any template can be run once without saving.
+  /* Ask voize › Saved reports and Templates: each saved report can be run now or edited; any template can be run once without saving.
      The builder (template → dimensions → live preview → save) has its own page: #/reports/new, #/reports/<id> to edit. */
   var runs = {}, pendingTpl = null, editingId = null, justSaved = null;
   function viewReports(view, arg) {
     if (arg === 'new' || (arg && /^r\d+$/.test(arg))) return viewBuilder(view, arg);
     editingId = null;
-    var reps = A.local.listReports(fid());
-    var h = '<header class="page-h"><h1>' + esc(t('rep_title')) + '</h1><p class="sub">' + esc(t('rep_list_sub')) + '</p></header>' +
-      '<section class="panel ask-panel" id="ask-panel"></section>' +
-      '<div class="rep-h2"><h2>' + esc(t('saved_list')) + ' <span class="count">' + reps.length + '</span></h2>' +
-        '<a class="btn primary" href="#/reports/new" data-action="new-report">＋ ' + esc(t('rep_new')) + '</a></div>' +
-      '<section id="saved-list" class="rep-list">' +
-      (reps.length ? reps.map(savedCard).join('') :
-        '<div class="panel rep-empty"><h3>' + esc(t('rep_empty')) + '</h3><p class="muted">' + esc(t('rep_empty_sub')) + '</p></div>') +
-      '</section>' +
-      '<section class="panel tpl-once" id="templates-once"><h2>' + esc(t('tpl_once')) + ' ' + info(t('tip_templates')) + '</h2><p class="muted">' + esc(t('tpl_once_sub')) + '</p><div id="tpl-grid" class="tpl-grid"></div></section>';
-    view.innerHTML = h;
-    drawAsk();
-    var g = $('#tpl-grid'); loading(g, true);
+    /* Ask voize: the assistant is the page; saved reports and templates are secondary sub-pages */
+    var sub = arg === 'saved' ? 'saved' : arg === 'templates' ? 'templates' : 'ask';
+    var f = F(), reps = A.local.listReports(fid());
+    var nTpl = D.templates.filter(function (x) { return x.layer !== 'market' || x.market === f.market; }).length;
+    var h = '<header class="page-h ask-head"><h1>' + esc(t('rep_title')) + '</h1>' + (sub === 'ask' ? '' : '<p class="sub">' + esc(t(sub === 'saved' ? 'rep_sub_saved' : 'rep_sub_tpl')) + '</p>') + '</header>' +
+      '<nav class="q-tabs sub-tabs" aria-label="' + esc(t('rep_title')) + '">' + [['ask', '✦ ' + t('sub_ask'), null, '#/reports'], ['saved', t('sub_saved'), reps.length, '#/reports/saved'], ['templates', t('sub_tpl'), nTpl, '#/reports/templates']].map(function (x) {
+        return '<a href="' + x[3] + '" class="' + (sub === x[0] ? 'on' : '') + '"' + (sub === x[0] ? ' aria-current="page"' : '') + '>' + esc(x[1]) + (x[2] != null ? ' <span class="count">' + x[2] + '</span>' : '') + '</a>';
+      }).join('') + '</nav>';
+    if (sub === 'ask') {
+      view.innerHTML = h + '<section class="panel ask-panel" id="ask-panel"></section>';
+      drawAsk(); var inp = $('#ask-input'); if (inp && !chat.busy) inp.focus({ preventScroll: true });
+      return;
+    }
+    if (sub === 'saved') {
+      view.innerHTML = h + '<div class="rep-h2"><a class="btn primary" href="#/reports/new" data-action="new-report">＋ ' + esc(t('rep_new')) + '</a></div>' +
+        '<section id="saved-list" class="rep-list">' + (reps.length ? reps.map(savedCard).join('') :
+          '<div class="panel rep-empty"><h3>' + esc(t('rep_empty')) + '</h3><p class="muted">' + esc(t('rep_empty_sub')) + '</p></div>') + '</section>';
+      return;
+    }
+    view.innerHTML = h + '<section class="panel tpl-once" id="templates-once"><p class="muted">' + esc(t('tip_templates')) + '</p><div id="tpl-grid" class="tpl-grid"></div></section>';
     var fAtStart = fid();
     A.getTemplates(fAtStart).then(function (list) {
       if (fAtStart !== fid() || !$('#tpl-grid')) return;
@@ -517,7 +610,7 @@
       chatPush('agent', '<p>' + esc(t('ask_hello')) + '</p>', [t('ex_1'), t('ex_2'), t('ex_3'), t('ex_4')].map(function (x) { return { action: 'ask-ex', v: x, label: x }; }));
     }
     var last = chat.msgs.length - 1;
-    el.innerHTML = '<header class="ask-h"><div class="as-avatar" aria-hidden="true">✦</div><div><h2>' + esc(t('ask_title')) + '</h2><p class="muted small">' + esc(t('ask_sub')) + '</p></div>' +
+    el.innerHTML = '<header class="ask-h"><div class="as-avatar" aria-hidden="true">✦</div><div><div class="as-name">voize</div><p class="muted small">' + esc(t('ask_sub')) + '</p></div>' +
         (chat.msgs.length > 1 ? '<button class="btn small ghost" data-action="ask-reset">' + esc(t('ask_reset')) + '</button>' : '') + '</header>' +
       '<div class="chat" id="chat" aria-live="polite">' + chat.msgs.map(function (m, i) {
         return '<div class="msg ' + m.who + '">' + m.html + (m.chips && i === last && !chat.busy ? chipsHtml(m.chips) : '') + '</div>';
@@ -568,17 +661,16 @@
 
   function viewBuilder(view, arg) {
     var edit = arg !== 'new', rep = edit ? A.local.listReports(fid()).filter(function (x) { return x.id === arg; })[0] : null;
-    if (edit && !rep) { location.hash = '#/reports'; return; }
+    if (edit && !rep) { location.hash = '#/reports/saved'; return; }
     if (edit && editingId !== arg) { editingId = arg; draft = JSON.parse(JSON.stringify(rep.def)); previewState = null; previewBusy = false; saveMsg = null; }
     if (!edit && editingId) { editingId = null; draft = null; previewState = null; }
-    var h = '<p class="crumb"><a href="#/reports">' + esc(t('rep_back')) + '</a></p>' +
+    var h = '<p class="crumb"><a href="#/reports/saved">' + esc(t('rep_back')) + '</a></p>' +
       '<header class="page-h"><h1>' + esc(edit ? t('rep_edit') : t('rep_new')) + '</h1><p class="sub">' + esc(t('rep_sub')) + '</p></header>' +
       '<div class="rep-grid' + (edit ? ' no-side' : '') + '"><div class="rep-main"><section class="panel" id="def-panel"></section></div>' +
       (edit ? '' : '<aside class="rep-side"><section class="panel" id="templates"></section></aside>') + '</div>';
     view.innerHTML = h;
     if (!edit && pendingTpl) { var id = pendingTpl; pendingTpl = null; pickTemplate(id); } else drawDef();
     if (edit) return;
-    var tplEl = $('#templates'); loading(tplEl, true);
     var fAtStart = fid();
     A.getTemplates(fAtStart).then(function (list) {
       if (fAtStart !== fid() || !$('#templates')) return;
@@ -592,7 +684,7 @@
         }).join('');
     });
   }
-  function drawSaved() { if (route().name === 'reports' && !route().arg) viewReports($('#view')); }
+  function drawSaved() { if (route().name === 'reports' && route().arg === 'saved') viewReports($('#view'), 'saved'); }
 
   function drawDef() {
     var el = $('#def-panel'); if (!el) return;
@@ -640,7 +732,7 @@
     var editRep = editingId ? A.local.listReports(fid()).filter(function (x) { return x.id === editingId; })[0] : null;
     h += (editRep
       ? '<div class="save"><button type="button" class="btn primary" data-action="save" data-scope="' + editRep.scope + '">' + esc(t('save_changes')) + '</button>' +
-        '<a class="btn ghost" href="#/reports">' + esc(t('mail_cancel')) + '</a> ' + layerBadge(editRep) + '</div>'
+        '<a class="btn ghost" href="#/reports/saved">' + esc(t('mail_cancel')) + '</a> ' + layerBadge(editRep) + '</div>'
       : '<div class="save"><span>' + esc(t('save_as')) + ' ' + info(t('tip_save')) + '</span>' +
         '<button type="button" class="btn" data-action="save" data-scope="personal">' + esc(t('scope_personal')) + '</button>' +
         '<button type="button" class="btn" data-action="save" data-scope="facility">' + esc(t('scope_facility')) + '</button>' +
@@ -671,7 +763,7 @@
     previewTimer = setTimeout(function () { runPreview(null); }, ms == null ? 450 : ms);
   }
 
-  /* Renders a report result: full (preview) or compact (Today › My reports) */
+  /* Renders a report result: full (preview, Ask voize) or compact */
   function reportResult(p, compact) {
     if (!p.ok && p.reason) return '<p class="warn-text" role="alert">⊘ ' + esc(p.reason) + '</p>';
     if (p.kind === 'brief') {
@@ -774,63 +866,127 @@
 
   /* ── Rules ── */
   function viewRules(tok, view, quiet) {
-    if (!quiet) loading(view);
+    /* no spinner: the page opens with the agent's prepared results */
     return A.getRules(fid()).then(function (r) {
       if (tok !== token) return;
       lastRules = r; drawRules();
     });
   }
 
-  function ruleRow(r) {
-    var canEdit = !r.locked && r.hasParam;
-    var editing = editingRule === r.id;
-    var h = '<div class="rule' + (r.locked ? ' locked' : '') + '" data-rule="' + esc(r.id) + '">' +
-      '<div class="rule-main"><span class="ricon" tabindex="0" aria-label="' + esc(r.locked ? t('tip_locked') : t('tip_editable')) + '"' + tipAttr(r.locked ? t('tip_locked') : t('tip_editable')) + '>' + (r.locked ? '🔒' : '✎') + '</span>' +
-      '<div><b>' + esc(r.name) + '</b>' + (r.ref ? ' <span class="ref">' + esc(r.ref) + '</span>' : '') +
-      '<p class="plain-t">' + esc(r.plain) + '</p>' +
-      '<p class="inh"' + tipAttr(t('tip_version')) + '>' + esc(t('defined_here')) + ' · ' + esc(/^\d/.test(r.version) ? 'v' + r.version : r.version) + ' · ' + esc(r.start) + ' · ' + esc(r.owner) +
-        (r.src !== r.layer ? ' · <b class="changed">' + esc(t('changed_at', { layer: t('layer_' + r.src), at: r.at })) + '</b>' : '') + '</p></div></div>' +
-      '<div class="rule-val"><span class="val" tabindex="0"' + tipAttr(t('tip_value')) + '>' + esc(r.value) + '</span>' + (r.value !== r.base ? '<s tabindex="0"' + tipAttr(t('tip_base')) + '>' + esc(r.base) + '</s>' : '') + '</div>' +
-      '<div class="rule-act">' +
-        (canEdit && !editing ? '<button class="btn small" data-action="rule-edit" data-id="' + esc(r.id) + '"' + tipAttr(t('tip_edit')) + '>' + esc(t('edit')) + '</button>' : '') +
-        (!editing ? '<button class="btn small ghost" data-action="rule-off" data-id="' + esc(r.id) + '"' + tipAttr(r.locked ? t('tip_locked') : t('tip_off')) + '>' + esc(t('switch_off')) + '</button>' : '') +
-      '</div>';
-    if (editing) {
-      var layers = r.layer === 'facility' ? ['facility', 'personal'] : ['facility', 'personal'];
-      h += '<div class="rule-edit"><input type="number" step="any" min="0" id="edit-val" value="' + esc(r.valueNum) + '" aria-label="' + esc(t('value')) + '"> ' + esc(t('u_' + (r.unit === '%' ? 'pct' : r.unit))) +
-        ' <label>' + esc(t('apply_at')) + ' ' + info(t('tip_apply_at')) + ' <select id="edit-layer">' + layers.map(function (l) { return '<option value="' + l + '">' + esc(t('layer_' + l)) + '</option>'; }).join('') + '</select></label>' +
-        ' <button class="btn small primary" data-action="rule-apply" data-id="' + esc(r.id) + '">' + esc(t('apply')) + '</button>' +
-        ' <button class="btn small ghost" data-action="rule-cancel">' + esc(t('cancel')) + '</button></div>';
-    }
-    if (ruleMsg[r.id]) h += '<p class="rule-msg ' + (ruleMsg[r.id].ok ? 'ok' : 'err') + '">' + esc((ruleMsg[r.id].ok ? '✓ ' + t('accepted') : '⊘ ' + t('rejected')) + ': ' + ruleMsg[r.id].text) + '</p>';
-    return h + '</div>';
+  /* ── Rules: one list of what applies in this home. Each rule once, with where it comes from.
+     Tabs filter by meaning (locked, inherited, added here, made stricter) plus a change history. ── */
+  var rulesTab = 'all', rulesLevel = null, openRule = null;
+  var RULE_TOPIC = { 'core.med_hold': 'med', 'us.prn': 'med', 'de.prn': 'med', 'fr.restraint': 'med', 'op.pain': 'med',
+    'core.fall_anticoag': 'falls', 'op.fall_family': 'falls', 'op.near_miss': 'falls', 'fac.night': 'falls',
+    'core.diet_texture': 'nutrition', 'op.weight': 'nutrition',
+    'core.infection': 'health', 'us.skin': 'health', 'de.skin': 'health', 'fr.skin': 'health',
+    'op.family': 'family',
+    'core.contradiction': 'docs', 'core.source': 'docs', 'op.reconcile': 'docs', 'us.code': 'docs', 'de.code': 'docs', 'fr.code': 'docs',
+    'us.care': 'revenue', 'de.care': 'revenue', 'fr.care': 'revenue' };
+  var TOPICS = ['med', 'falls', 'nutrition', 'health', 'family', 'docs', 'revenue'];
+  function levelShort(l) { var f = F(); return l === 'core' ? t('layer_core') : l === 'market' ? f.marketPack.name : l === 'operator' ? f.operator.name : l === 'facility' ? t('rl_home') : t('rl_you'); }
+  function ruleKind(r) {
+    if (r.locked) return 'locked';
+    if (r.overrides.length) return 'stricter';
+    if (r.layer === 'facility' || r.layer === 'personal') return 'added';
+    return 'inherited';
   }
-
-  function drawRules() {
-    var R = lastRules, f = F(), view = $('#view');
-    var h = '<header class="page-h"><h1>' + esc(t('rules_title')) + '</h1><p class="sub">' + esc(t('rules_sub')) + '</p></header>' +
-      '<div id="rules-tree" class="tree">';
-    R.layers.forEach(function (L, i) {
-      var defined = R.rules.filter(function (r) { return r.layer === L.id; });
-      var changed = [];
-      R.rules.forEach(function (r) { r.overrides.forEach(function (o) { if (o.layer === L.id) changed.push({ r: r, o: o }); }); });
-      h += '<section class="layer layer-' + L.id + '"><h2><span class="lnum">' + (i + 1) + '</span>' + esc(L.name) + (L.id === 'core' ? ' 🔒' : '') + ' ' + info(t('tip_l_' + L.id)) + '</h2>';
-      if (i > 0) h += '<p class="inherit-note"' + tipAttr(t('tip_inherit')) + '>↳ ' + esc(t('inherited_from', { layer: R.layers[i - 1].name })) + '</p>';
-      if (changed.length) {
-        h += '<ul class="changes-at">' + changed.map(function (c) {
-          return '<li><b>' + esc(t('changed_at', { layer: t('layer_' + L.id), at: c.o.at })) + ':</b> ' + esc(c.r.name) + ' · <s>' + esc(c.o.from) + '</s> → <b>' + esc(c.o.value) + '</b> ' +
-            '<button class="btn small ghost" data-action="rule-revert" data-id="' + esc(c.r.id) + '" data-layer="' + L.id + '"' + tipAttr(t('tip_revert')) + '>' + esc(t('revert')) + '</button></li>';
-        }).join('') + '</ul>';
+  function ruleSource(r) {
+    var k = ruleKind(r);
+    if (k === 'locked') return '<span class="rk rk-locked"' + tipAttr(t('tip_locked')) + '>🔒 ' + esc(t('rl_locked')) + '</span>';
+    if (k === 'added') return '<span class="rk rk-added"' + tipAttr(t('tip_l_facility')) + '>＋ ' + esc(t('rl_added')) + '</span>';
+    if (k === 'stricter') {
+      var trail = esc(levelShort(r.layer)) + ' <s>' + esc(r.base) + '</s>';
+      r.overrides.forEach(function (o) { trail += ' → ' + esc(levelShort(o.layer)) + ' <b>' + esc(o.value) + '</b>'; });
+      return '<span class="rk rk-stricter"' + tipAttr(t('tip_base')) + '>↓ ' + esc(t('rl_stricter')) + '</span><span class="rk-trail">' + trail + '</span>';
+    }
+    return '<span class="rk rk-inherited"' + tipAttr(t('tip_inherit')) + '>' + esc(t('rl_inherited', { from: levelShort(r.layer) })) + '</span>';
+  }
+  function ruleImpact(r, v) {
+    if (r.id !== 'op.weight' || v == null || isNaN(v)) return t('rl_ed_impact');
+    var res = A.local.residents(fid());
+    var n = res.filter(function (x) { return -x.weight30 >= v; }).length, m = res.filter(function (x) { return -x.weight30 >= r.valueNum; }).length;
+    return t('rl_ed_impact_w', { n: n, m: m });
+  }
+  function ruleRow(r) {
+    var k = ruleKind(r), open = openRule === r.id, editing = editingRule === r.id;
+    var action = '';
+    if (r.hasParam && !r.locked) {
+      if (k === 'stricter') action = '<button class="btn small" data-action="rule-edit" data-id="' + esc(r.id) + '"' + tipAttr(t('tip_edit')) + '>' + esc(t('rl_edit')) + '</button>' +
+        r.overrides.map(function (o) { return '<button class="btn small ghost" data-action="rule-revert" data-id="' + esc(r.id) + '" data-layer="' + o.layer + '"' + tipAttr(t('tip_revert')) + '>' + esc(t('rl_revert')) + '</button>'; }).join('');
+      else action = '<button class="btn small" data-action="rule-edit" data-id="' + esc(r.id) + '"' + tipAttr(t('tip_edit')) + '>' + esc(k === 'added' ? t('rl_edit') : t('rl_make')) + '</button>';
+    }
+    var h = '<div class="rrow rk-' + k + (open ? ' open' : '') + '" data-rule="' + esc(r.id) + '">' +
+      '<button class="rrow-main" data-action="rule-open" data-id="' + esc(r.id) + '" aria-expanded="' + open + '">' +
+        '<span class="chev" aria-hidden="true"></span><span class="rrow-name">' + esc(r.name) + (r.ref ? ' <span class="ref">' + esc(r.ref) + '</span>' : '') + '</span>' +
+        '<span class="rrow-val">' + esc(r.value) + '</span></button>' +
+      '<span class="rrow-src">' + ruleSource(r) + '</span><span class="rrow-act">' + action + '</span></div>';
+    if (open || editing || ruleMsg[r.id]) {
+      h += '<div class="rrow-more">';
+      if (open) h += '<p>' + esc(r.plain) + '</p><dl class="rrow-meta"><dt>' + esc(t('rl_d_level')) + '</dt><dd>' + esc(r.layerName) + '</dd>' +
+        '<dt>' + esc(t('rl_d_version')) + '</dt><dd>' + esc(/^\d/.test(r.version) ? 'v' + r.version : r.version) + '</dd><dt>' + esc(t('rl_d_since')) + '</dt><dd>' + esc(r.start) + '</dd>' +
+        '<dt>' + esc(t('rl_d_owner')) + '</dt><dd>' + esc(r.owner) + '</dd>' + (r.ref ? '<dt>' + esc(t('rl_d_ref')) + '</dt><dd>' + esc(r.ref) + '</dd>' : '') + '</dl>';
+      if (editing) {
+        var homeOv = r.overrides.filter(function (o) { return o.layer === 'facility'; })[0];
+        var bound = k === 'added' ? null : { v: r.baseNum, from: levelShort(r.layer) };
+        h += '<div class="rule-edit2"><label class="sf-l">' + esc(t('rl_ed_new')) + '</label><div class="inline">' +
+          '<input type="number" step="any" min="0" id="edit-val" value="' + esc(r.valueNum) + '" aria-label="' + esc(t('rl_ed_new')) + '"> ' + esc(t('u_' + (r.unit === '%' ? 'pct' : r.unit))) +
+          (bound ? '<span class="hint">🔒 ' + esc(t('rl_ed_bound', { v: r.base, from: bound.from })) + '</span>' : '') + '</div>' +
+          '<label class="sf-l">' + esc(t('rl_ed_for')) + ' ' + info(t('tip_apply_at')) + '</label><div class="seg"><label><input type="radio" name="edit-layer" value="facility"' + (homeOv || k !== 'stricter' || !r.overrides.some(function (o) { return o.layer === 'personal'; }) ? ' checked' : '') + '> ' + esc(t('rl_ed_home')) + '</label>' +
+          '<label><input type="radio" name="edit-layer" value="personal"> ' + esc(t('rl_ed_me')) + '</label></div>' +
+          '<p class="muted small" id="rule-impact">' + esc(ruleImpact(r, r.valueNum)) + '</p>' +
+          '<div class="inline"><button class="btn small primary" data-action="rule-apply" data-id="' + esc(r.id) + '">' + esc(t('apply')) + '</button>' +
+          '<button class="btn small ghost" data-action="rule-cancel">' + esc(t('cancel')) + '</button></div></div>';
       }
-      if (defined.length) h += defined.map(ruleRow).join('');
-      else if (L.id === 'personal') {
-        var reps = R.reports.filter(function (x) { return x.layer === 'personal'; });
-        h += '<p class="muted">' + esc(t('personal_reports')) + '</p>' + (reps.length ? '<ul class="plain">' + reps.map(function (x) { return '<li>📄 ' + esc(x.def.name) + '</li>'; }).join('') + '</ul>' : '');
-      } else if (!changed.length) h += '<p class="muted">' + esc(t('no_rules_layer')) + '</p>';
-      h += '</section>';
+      if (ruleMsg[r.id]) h += '<p class="rule-msg ' + (ruleMsg[r.id].ok ? 'ok' : 'err') + '">' + esc((ruleMsg[r.id].ok ? '✓ ' + t('accepted') : '⊘ ' + t('rejected')) + ': ' + ruleMsg[r.id].text) + '</p>';
+      h += '</div>';
+    }
+    return h;
+  }
+  function ruleHistory(R) {
+    var f = F(), ev = [];
+    R.rules.forEach(function (r) {
+      r.overrides.forEach(function (o) {
+        ev.push({ at: o.at || '', html: esc(t('rl_h_stricter', { who: o.layer === 'personal' ? f.user.name : role(f.user.fn) + ' · ' + f.user.name, rule: r.name, lvl: levelShort(o.layer), from: o.from, to: o.value })),
+          act: '<button class="btn small ghost" data-action="rule-revert" data-id="' + esc(r.id) + '" data-layer="' + o.layer + '">' + esc(t('rl_revert')) + '</button>' });
+      });
+      if (r.layer === 'facility') ev.push({ at: r.start, html: esc(t('rl_h_added', { who: r.owner, rule: r.name })) });
     });
-    h += '</div>';
-    view.innerHTML = h;
+    var pub = {};
+    R.rules.forEach(function (r) { if (r.layer !== 'facility' && r.layer !== 'personal') { var k = r.layer + '|' + r.version; if (!pub[k] || pub[k].start > r.start) pub[k] = r; } });
+    Object.keys(pub).forEach(function (k) { var r = pub[k]; ev.push({ at: r.start, html: esc(t('rl_h_pub', { who: r.owner, what: levelShort(r.layer) + ' ' + (/^\d/.test(r.version) ? 'v' + r.version : r.version) })) }); });
+    ev.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+    return '<ol class="rhist">' + ev.map(function (e) { return '<li><span class="rhist-at">' + esc(e.at) + '</span><span>' + e.html + '</span>' + (e.act || '') + '</li>'; }).join('') + '</ol>';
+  }
+  function drawRules() {
+    var R = lastRules, f = F(), view = $('#view'); if (!R) return;
+    var rules = R.rules, kinds = {}; rules.forEach(function (r) { var k = ruleKind(r); kinds[k] = (kinds[k] || 0) + 1; });
+    var byLevel = function (l) { return rules.filter(function (r) { return r.layer === l; }).length; };
+    var stricterAt = function (l) { return rules.filter(function (r) { return r.overrides.some(function (o) { return o.layer === l; }); }).length; };
+    var ladder = ['core', 'market', 'operator', 'facility', 'personal'].map(function (l, i) {
+      var n = byLevel(l), plus = stricterAt(l);
+      return (i ? '<span class="lad-sep" aria-hidden="true">›</span>' : '') +
+        '<button class="lad' + (rulesLevel === l ? ' on' : '') + '" data-action="rule-level" data-level="' + l + '"' + tipAttr(t('tip_l_' + l)) + '>' +
+        '<span class="lad-n">' + (l === 'core' ? '🔒 ' : '') + esc(levelShort(l)) + '</span><span class="lad-c">' + n + (plus ? ' <em>+' + plus + ' ' + esc(t('rl_stricter_short')) + '</em>' : '') + '</span></button>';
+    }).join('');
+    var tabs = [['all', t('rl_tab_all'), rules.length], ['locked', '🔒 ' + t('rl_tab_locked'), kinds.locked || 0], ['inherited', t('rl_tab_inherited'), kinds.inherited || 0],
+      ['added', '＋ ' + t('rl_tab_added'), kinds.added || 0], ['stricter', '↓ ' + t('rl_tab_stricter'), kinds.stricter || 0], ['history', t('rl_tab_history'), null]];
+    var h = '<header class="page-h"><h1>' + esc(t('rules_title')) + '</h1><p class="sub">' + esc(t('rl_sub')) + '</p></header>' +
+      '<div class="ladder" aria-label="' + esc(t('rl_ladder')) + '">' + ladder + '</div>' +
+      '<nav class="q-tabs rl-tabs" role="tablist">' + tabs.map(function (x) {
+        return '<a href="#/rules" role="tab" data-action="rule-tab" data-tab="' + x[0] + '" class="' + (rulesTab === x[0] ? 'on' : '') + '" aria-selected="' + (rulesTab === x[0]) + '">' + esc(x[1]) + (x[2] != null ? ' <span class="count">' + x[2] + '</span>' : '') + '</a>';
+      }).join('') + '</nav>';
+    if (rulesTab === 'history') { view.innerHTML = h + '<section class="panel">' + ruleHistory(R) + '</section>'; return; }
+    var list = rules.filter(function (r) { return (rulesTab === 'all' || ruleKind(r) === rulesTab) && (!rulesLevel || r.layer === rulesLevel || r.overrides.some(function (o) { return o.layer === rulesLevel; })); });
+    if (rulesLevel) h += '<p class="rl-filter">' + esc(t('rl_level_filter', { lvl: levelShort(rulesLevel) })) + ' <button class="btn small ghost" data-action="rule-level" data-level="' + rulesLevel + '">' + esc(t('rl_show_all')) + '</button></p>';
+    h += '<div id="rules-tree" class="rtable"><div class="rhead"><span>' + esc(t('rl_col_rule')) + '</span><span>' + esc(t('rl_col_value')) + '</span><span>' + esc(t('rl_col_source')) + '</span><span></span></div>';
+    TOPICS.forEach(function (tp) {
+      var g = list.filter(function (r) { return (RULE_TOPIC[r.id] || 'docs') === tp; });
+      if (!g.length) return;
+      h += '<h3 class="rtopic">' + esc(t('topic_' + tp)) + ' <span class="count">' + g.length + '</span></h3>' + g.map(ruleRow).join('');
+    });
+    if (!list.length) h += '<p class="muted rl-empty">' + esc(t('rl_none')) + '</p>';
+    view.innerHTML = h + '</div>';
   }
 
   function refreshRules() { var tok = token; return viewRules(tok, $('#view'), true); }
@@ -860,7 +1016,7 @@
       var sec = el.closest('section.sec'), body = sec && sec.querySelector('.sec-body');
       el.setAttribute('aria-expanded', String(!now)); if (sec) sec.classList.toggle('collapsed', now); if (body) body.hidden = now;
     },
-    'week-nav': function (el) { var d = +el.dataset.d; weekPage = d === 0 ? 0 : Math.max(0, weekPage + d); drawWeek(); },
+    'week-nav': function (el) { var d = +el.dataset.d; weekPage = d === 0 ? 0 : weekPage + d; drawWeek(); },
     'clear-filters': function () { S.set('filters', {}); drawBrief(); },
     'close-menu': function (el) { setMenu(false); location.hash = el.getAttribute('href'); },
     play: function () { setMenu(false); Tour.start(); },
@@ -911,7 +1067,7 @@
         /* back to the list, where the new or changed report is highlighted */
         justSaved = r.report.id; delete runs['rep:' + r.report.id];
         draft = previewState = saveMsg = null; editingId = null;
-        toast('✓ ' + r.message); location.hash = '#/reports';
+        toast('✓ ' + r.message); location.hash = '#/reports/saved';
       });
     },
     'del-report': function (el) {
@@ -946,8 +1102,31 @@
         justSaved = r.report.id;
         chatPush('agent', '<p>✓ ' + esc(t('ask_saved', { name: r.report.def.name })) + '</p>', [{ action: 'ask-reset', v: '', label: t('act_new_q'), cls: 'ghost' }]);
         toast('✓ ' + r.message);
-        var keep = chat; viewReports($('#view')); chat = keep; drawAsk();
+        var keep = chat; viewReports($('#view'), route().arg); chat = keep; drawAsk();
       });
+    },
+    'rec-start': function () {
+      rec = { state: 'recording', lines: [], shown: 0, tasks: [], keep: {}, fid: fid(), n: 0 };
+      A.getTranscript(fid()).then(function (l) { rec.lines = l; drawRec(); setTimeout(recTick, 600); });
+      drawRec();
+    },
+    'rec-stop': function () {
+      rec.shown = rec.lines.length; rec.state = 'extracting'; drawRec();
+      A.extractTasks(fid()).then(function (tk) { rec.tasks = tk; rec.state = 'review'; drawRec(); });
+    },
+    'rec-reset': function () { rec = { state: 'idle', lines: [], shown: 0, tasks: [], keep: {}, fid: null, n: 0 }; drawRec(); },
+    'rec-add': function (el) {
+      var list = rec.tasks.filter(function (x) { return rec.keep[x.key] !== false; }); if (!list.length) return;
+      busy(el, true);
+      A.addTasks(list, fid()).then(function (r) { rec.state = 'saved'; rec.n = r.n; drawRec(); toast('✓ ' + t('rec_added', { n: r.n })); });
+    },
+    'auto-assign': function (el) {
+      busy(el, true);
+      A.autoAssignAll(fid()).then(function (r) { toast('✦ ' + t('toast_auto', { n: r.n })); viewMeeting(token, $('#view'), true); });
+    },
+    'task-done': function (el) {
+      var on = el.getAttribute('aria-pressed') !== 'true'; busy(el, true);
+      A.setTaskDone(el.dataset.id, on).then(function () { viewWeek(token, $('#view'), weekSub); });
     },
     'run-report': function (el) {
       var rep = A.local.listReports(fid()).filter(function (x) { return x.id === el.dataset.id; })[0]; if (!rep) return;
@@ -958,11 +1137,15 @@
     'run-close': function (el) { delete runs[el.dataset.key]; drawRun(el.dataset.key); },
     customize: function (el) { pendingTpl = el.dataset.id; draft = previewState = saveMsg = null; editingId = null; location.hash = '#/reports/new'; },
     'new-report': function () { draft = previewState = saveMsg = null; editingId = null; pendingTpl = null; location.hash = '#/reports/new'; },
-    'rule-edit': function (el) { editingRule = el.dataset.id; delete ruleMsg[el.dataset.id]; drawRules(); },
+    'rule-edit': function (el) { editingRule = el.dataset.id; delete ruleMsg[el.dataset.id]; drawRules(); var i = $('#edit-val'); if (i) i.focus(); },
+    'rule-open': function (el) { openRule = openRule === el.dataset.id ? null : el.dataset.id; drawRules(); },
+    'rule-tab': function (el) { rulesTab = el.dataset.tab; drawRules(); },
+    'rule-level': function (el) { rulesLevel = rulesLevel === el.dataset.level ? null : el.dataset.level; if (rulesTab === 'history') rulesTab = 'all'; drawRules(); },
     'rule-cancel': function () { editingRule = null; drawRules(); },
     'rule-apply': function (el) {
       var id = el.dataset.id; busy(el, true);
-      A.updateRule(id, $('#edit-val').value, $('#edit-layer').value, fid()).then(function (r) {
+      var lay = document.querySelector('input[name="edit-layer"]:checked');
+      A.updateRule(id, $('#edit-val').value, lay ? lay.value : 'facility', fid()).then(function (r) {
         ruleMsg[id] = { ok: r.ok, text: r.ok ? r.message : r.reason };
         if (r.ok) editingRule = null;
         refreshRules();
@@ -1139,6 +1322,10 @@
   document.addEventListener('change', function (e) {
     var el = e.target;
     if (el.id === 'missing-toggle') { S.set('missing', el.checked); render(); return; }
+    if (el.dataset && el.dataset.recKeep) { rec.keep[el.dataset.recKeep] = el.checked; drawRec(); return; }
+    if (el.dataset && el.dataset.recFn) { rec.tasks.forEach(function (x) { if (x.key === el.dataset.recFn) x.fn = el.value; }); return; }
+    if (el.dataset && el.dataset.recDue) { rec.tasks.forEach(function (x) { if (x.key === el.dataset.recDue) x.due = el.value; }); return; }
+    if (el.dataset && el.dataset.recText) { rec.tasks.forEach(function (x) { if (x.key === el.dataset.recText) x.text = el.value; }); return; }
     if (el.id === 'mail-to' && mail) { mail.fn = el.value; drawCompose(); $('#mail-to').focus(); return; }
     if (el.id === 'meet-to' && mail) { mail.fn = el.value; return; }
     if (el.dataset && el.dataset.change === 'agenda-fn') { busy(el, true); A.addToMeeting(el.dataset.id, el.value).then(redrawItemViews); return; }
@@ -1146,6 +1333,10 @@
     if (el.closest && el.closest('#def-form')) { readForm(); drawPreview(); schedulePreview(); }
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'edit-val' && editingRule && lastRules) {
+      var rr = lastRules.rules.filter(function (x) { return x.id === editingRule; })[0], im = $('#rule-impact');
+      if (rr && im) im.textContent = ruleImpact(rr, parseFloat(e.target.value)); return;
+    }
     if (e.target.id === 'mail-note' && mail) {
       mail.note = e.target.value.trim();
       drawComposeBodyOnly();
@@ -1196,7 +1387,7 @@
           var a = S.get('agenda', {});
           if (!Object.keys(a).length) S.set('agenda', { '204': { fn: 'unit_lead' }, '210': { fn: 'unit_lead' }, '212': { fn: 'medical_lead' }, '201': { fn: 'facility_director' }, '106': { fn: 'team' } });
         },
-        text: 'The DON’s own agenda, grouped by who should hear each item. During the meeting: mark items discussed, move one to someone else, send it by email, or add anything still on the right. Carried-over items and today’s calls sit alongside.' },
+        text: 'The AI meeting: the DON’s agenda, grouped by who should hear each item. ● Record turns the meeting into a transcript and proposes tasks (who, what, by when) that go to voize Calendar after the DON confirms. ✦ Auto-assign (beta) puts every remaining item on the agenda with the suggested person.' },
       { title: 'Your own report, as a variation', fac: 'us', route: '#/reports/new', sel: '#def-panel',
         after: function () {
           return waitFor('#templates .tpl').then(function () { return pickTemplate('t-core-brief'); }).then(function () {
@@ -1204,7 +1395,7 @@
             return runPreview();
           });
         },
-        text: 'No free-text questions yet: they are harder to keep reliable. The DON starts from a template and changes its dimensions: here the daily brief becomes a 48-hour report for Mondays. Thresholds can only get stricter. Save it for yourself, the home, or propose it to the group.' },
+        text: 'No free-text questions yet: they are harder to keep reliable. The DON starts from a template and changes its dimensions: here the daily brief becomes a 48-hour report for Mondays. Thresholds can only get stricter. Save it for yourself, the home, or propose it to the group. It then sits under Ask voize › Saved reports.' },
       { title: 'Resident history and trends', fac: 'us', route: '#/reports/new', sel: '#def-panel',
         after: function () {
           return pickTemplate('t-core-history').then(function () {
@@ -1219,7 +1410,7 @@
           ruleMsg = {};
         },
         after: function () { return waitFor('[data-rule="op.weight"]').then(function () { return demoRuleChange('op.weight', 3); }).then(function () { return demoRuleChange('core.med_hold', 'off'); }); },
-        text: 'Five levels: voize core → country → care group → home → person. Here the home makes the group’s weight-loss rule stricter, 5% → 3%: accepted, and two new follow-ups appear in Today. Switching off a locked core safety check is refused, with the reason.' },
+        text: 'One list of the rules that apply here, each saying where it comes from: 🔒 locked by voize, inherited from the country or group, added by this home, or made stricter. Here the home makes the group’s weight-loss rule stricter, 5% → 3%: accepted, and the row shows the trail. Switching off a locked core rule is refused.' },
       { title: 'Setting up a new home', fac: 'us', route: '#/setup/home', sel: '#su-step',
         before: function () { var all = S.get('setup2', {}); if (all.home) { all.home.i = 0; S.set('setup2', all); } },
         text: 'An admin creates a new home in the system: home and units, data sources, record-to-event mapping, residents, people and routing, rules and brief, then a dry run and go live. Most of it is inherited. The event log on the right shows what each step creates.' },

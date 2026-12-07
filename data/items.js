@@ -323,6 +323,25 @@ window.DATA.changes = {
 };
 
 /* Week ahead (labs, appointments, transport) */
+/* Past events (last week), shown when the calendar goes back in time */
+window.DATA.weekPast = {
+  us: [
+    { date: '10/19', room: '202', text: 'Lab: albumin and prealbumin · results in chart' },
+    { date: '10/21', room: '204', text: 'Cardiology follow-up · seen' },
+    { date: '10/22', room: '209', text: 'Wound care consult' },
+    { date: '10/23', room: '210', text: 'Fall-risk review with PT' },
+    { date: '10/24', room: '207', text: 'Transport to Riverside General ER (unplanned, 21:20)' }
+  ],
+  de: [
+    { date: '21.10.', room: '203', text: 'Hausarzt-Visite' },
+    { date: '23.10.', room: '105', text: 'Ernährungsberatung' }
+  ],
+  fr: [
+    { date: '20/10', room: '23', text: 'Bilan sanguin' },
+    { date: '22/10', room: '12', text: 'Bilan de déglutition (orthophoniste)' }
+  ]
+};
+
 window.DATA.week = {
   us: [
     { date: '10/26', room: '104', text: 'Lab: BMP in AM (monitor K on furosemide)' },
